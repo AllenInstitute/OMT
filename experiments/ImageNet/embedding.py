@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """
-Extract ResNet50 embeddings from ImageNet images stored in S3 and save as h5ad.
+Extract ResNet50 embeddings from ImageNet images and save them as h5ad.
+
+The images are read from `imagenet_dir` in config.toml: a local directory or any
+remote location fsspec can list (s3://, gs://, az://, ...). Under
+`imagenet_dir/<split>/` the images must sit in one sub-folder per class
+(`<synset>/<image>.JPEG`), as in the ILSVRC CLS-LOC train split.
 
 Usage:
     python embedding.py [--split train|val] [--max-images N]
+    python embedding.py --image-dir s3://my-bucket/ImageNet/ILSVRC/Data/CLS-LOC
 
 Output:
     <model_dir>/imagenet_embeddings_{split}.h5ad   (model_dir set in config.toml)
         adata.X            : (n_images, 2048) float32 ResNet50 embeddings
         adata.obs columns  : synset_id, class_idx, image_path, split
-        adata.uns          : model/bucket/class_to_idx metadata
+                             (image_path is relative to imagenet_dir)
+        adata.uns          : model / image_dir / class_to_idx metadata
 """
 
 import argparse
@@ -22,19 +29,19 @@ import torchvision.models as models
 import torchvision.transforms as transforms
 from PIL import Image
 from torch.utils.data import DataLoader, Dataset
-import boto3
-import s3fs
 import anndata as ad
+import fsspec
 
 # ── Config ──────────────────────────────────────────────────────────────────
-# S3 location and local paths come from config.toml (+ config.local.toml).
+# Image location, storage options and local paths come from config.toml
+# (+ config.local.toml).
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import CONFIG, PATHS
 
-AWS_PROFILE = CONFIG["s3"]["aws_profile"]
-BUCKET      = CONFIG["s3"]["bucket"]
-S3_BASE     = CONFIG["s3"]["prefix"]
+IMAGE_DIR       = PATHS["imagenet_dir"]
+STORAGE_OPTIONS = CONFIG.get("storage", {})
+IMAGE_EXTS      = (".jpeg", ".jpg", ".png")
 
 MODEL_PATH = PATHS["resnet_weights"]
 SAVE_DIR   = PATHS["model_dir"]
@@ -53,53 +60,69 @@ TRANSFORM = transforms.Compose([
 
 
 # ── Dataset ──────────────────────────────────────────────────────────────────
-class S3ImageNetDataset(Dataset):
-    """Streams ImageNet JPEG images directly from S3 without local caching."""
+class ImageFolderDataset(Dataset):
+    """Streams ImageNet images from a local folder or remote storage, no caching.
 
-    def __init__(self, profile: str, bucket: str, prefix: str,
+    `root` is a local path or an fsspec URL; the images are expected under
+    `root/<synset>/<image>`. `storage_options` are passed to fsspec for remote
+    URLs (e.g. {"profile": "my-aws-profile"} for S3).
+    """
+
+    def __init__(self, root: str, storage_options: dict | None = None,
                  transform=None, max_images: int | None = None):
-        self.profile   = profile
-        self.bucket    = bucket
+        self.storage_options = dict(storage_options or {})
         self.transform = transform
+        self._fs = None
 
-        print(f"Listing images under s3://{bucket}/{prefix} …", flush=True)
-        session   = boto3.Session(profile_name=profile)
-        s3_client = session.client("s3")
-        paginator = s3_client.get_paginator("list_objects_v2")
+        fs, self.root = fsspec.core.url_to_fs(root, **self.storage_options)
+        self.root = self.root.rstrip("/")
+        self.protocol = fs.protocol if isinstance(fs.protocol, str) else fs.protocol[0]
+        print(f"Listing images under {root} …", flush=True)
+        if not fs.isdir(self.root):
+            raise FileNotFoundError(f"Image directory not found: {root}")
 
         files, synsets = [], []
-        for page in paginator.paginate(Bucket=bucket, Prefix=prefix):
-            for obj in page.get("Contents", []):
-                key = obj["Key"]
-                if key.lower().endswith((".jpeg", ".jpg", ".png")):
-                    synset = key.split("/")[-2]
-                    files.append(key)
-                    synsets.append(synset)
+        # Walk in sorted order so the image (row) order is reproducible.
+        for dirpath, dirnames, filenames in fs.walk(self.root):
+            dirnames.sort()
+            for name in sorted(filenames):
+                if name.lower().endswith(IMAGE_EXTS):
+                    rel = f"{dirpath.rstrip('/')}/{name}"[len(self.root) + 1:]
+                    if "/" not in rel:
+                        raise ValueError(
+                            f"{root} must hold one sub-folder per class "
+                            f"(<synset>/<image>), found the image {rel} at the top level")
+                    files.append(rel)                       # <synset>/.../<image>
+                    synsets.append(rel.split("/")[0])
                     if max_images and len(files) >= max_images:
                         break
             if max_images and len(files) >= max_images:
                 break
 
-        self.files       = files
-        self.synsets     = synsets
-        classes          = sorted(set(synsets))
+        self.files        = files
+        self.synsets      = synsets
+        classes           = sorted(set(synsets))
         self.class_to_idx = {c: i for i, c in enumerate(classes)}
         print(f"Found {len(files):,} images across {len(classes):,} classes.",
               flush=True)
 
-    # s3fs is created lazily so each DataLoader worker gets its own connection
+    # The filesystem is opened lazily so each DataLoader worker gets its own handle.
     @property
     def fs(self):
-        if not hasattr(self, "_fs") or self._fs is None:
-            self._fs = s3fs.S3FileSystem(profile=self.profile)
+        if self._fs is None:
+            self._fs = fsspec.filesystem(self.protocol, **self.storage_options)
         return self._fs
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_fs"] = None                                  # not shared across workers
+        return state
 
     def __len__(self):
         return len(self.files)
 
     def __getitem__(self, idx):
-        s3_path = f"{self.bucket}/{self.files[idx]}"
-        with self.fs.open(s3_path, "rb") as fh:
+        with self.fs.open(f"{self.root}/{self.files[idx]}", "rb") as fh:
             img = Image.open(io.BytesIO(fh.read())).convert("RGB")
         if self.transform:
             img = self.transform(img)
@@ -125,12 +148,13 @@ def extract_features(loader: DataLoader, model: torch.nn.Module,
 
 # ── Build & save AnnData ─────────────────────────────────────────────────────
 def save_h5ad(embeddings: np.ndarray, labels: list, paths: list,
-              dataset: S3ImageNetDataset, split: str, save_path: str):
+              dataset: ImageFolderDataset, image_dir: str, split: str,
+              save_path: str):
     adata = ad.AnnData(X=embeddings.astype(np.float32))
 
     adata.obs["synset_id"]  = labels
     adata.obs["class_idx"]  = [dataset.class_to_idx[l] for l in labels]
-    adata.obs["image_path"] = [p.replace(f"{BUCKET}/", "") for p in paths]
+    adata.obs["image_path"] = [f"{split}/{p}" for p in paths]  # relative to image_dir
     adata.obs["split"]      = split
 
     # Reset index to simple integers
@@ -138,8 +162,7 @@ def save_h5ad(embeddings: np.ndarray, labels: list, paths: list,
 
     adata.uns["model"]        = "resnet50"
     adata.uns["model_path"]   = MODEL_PATH
-    adata.uns["bucket"]       = BUCKET
-    adata.uns["s3_prefix"]    = f"{S3_BASE}/{split}"
+    adata.uns["image_dir"]    = image_dir
     adata.uns["embedding_dim"] = int(embeddings.shape[1])
     adata.uns["n_classes"]    = len(dataset.class_to_idx)
     # Store class mapping as arrays (h5ad-compatible)
@@ -160,21 +183,23 @@ def main():
                         help="ImageNet split to embed")
     parser.add_argument("--max-images", type=int, default=None,
                         help="Optional cap on number of images (for testing)")
+    parser.add_argument("--image-dir", default=IMAGE_DIR,
+                        help="ImageNet CLS-LOC directory holding <split>/<synset>/*; "
+                             "local path or URL (default: imagenet_dir in config.toml)")
+    parser.add_argument("--device", default=None,
+                        help="e.g. cuda:0 or cpu (default: cuda:0 if available)")
+    parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    parser.add_argument("--num-workers", type=int, default=NUM_WORKERS)
     args = parser.parse_args()
 
     split     = args.split
-    s3_prefix = f"{S3_BASE}/{split}"
+    image_dir = args.image_dir.rstrip("/")
     save_path = os.path.join(SAVE_DIR, f"imagenet_embeddings_{split}.h5ad")
 
-    # Prefer the RTX 2080 Ti (cuda:1); fall back to any available GPU, then CPU
-    if torch.cuda.device_count() > 1:
-        device = torch.device("cuda:1")   # RTX 2080 Ti
-    elif torch.cuda.is_available():
-        device = torch.device("cuda:0")
-    else:
-        device = torch.device("cpu")
-    print(f"Device: {device} ({torch.cuda.get_device_name(device) if 'cuda' in str(device) else 'CPU'})", flush=True)
-    print(f"Device: {device}", flush=True)
+    device = torch.device(args.device) if args.device else torch.device(
+        "cuda:0" if torch.cuda.is_available() else "cpu")
+    name = torch.cuda.get_device_name(device) if device.type == "cuda" else "CPU"
+    print(f"Device: {device} ({name})", flush=True)
 
     # Model
     print("Loading ResNet50 …", flush=True)
@@ -185,11 +210,11 @@ def main():
     model.to(device)
 
     # Dataset & loader
-    dataset = S3ImageNetDataset(AWS_PROFILE, BUCKET, s3_prefix,
-                                transform=TRANSFORM,
-                                max_images=args.max_images)
-    loader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False,
-                        num_workers=NUM_WORKERS, pin_memory=torch.cuda.is_available())
+    dataset = ImageFolderDataset(f"{image_dir}/{split}", STORAGE_OPTIONS,
+                                 transform=TRANSFORM,
+                                 max_images=args.max_images)
+    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False,
+                        num_workers=args.num_workers, pin_memory=torch.cuda.is_available())
 
     # Extract
     print("\nExtracting embeddings …", flush=True)
@@ -197,7 +222,7 @@ def main():
     print(f"Embeddings shape: {embeddings.shape}", flush=True)
 
     # Save
-    save_h5ad(embeddings, labels, paths, dataset, split, save_path)
+    save_h5ad(embeddings, labels, paths, dataset, image_dir, split, save_path)
 
 
 if __name__ == "__main__":

@@ -68,11 +68,12 @@ def fit_diagonal_gmm_gpu(data, n_components, seed, eps=1e-6, niter=25,
         raise ValueError(f"{n_components} components > {n} samples in {label}")
 
     # 1. GPU KMeans.
-    print(f"[{label}] faiss GPU KMeans: K={n_components} on {n:,} x {d} points "
-          f"({niter} iters, {nredo} redo) ...", flush=True)
+    use_gpu = faiss.get_num_gpus() > 0        # faiss-cpu builds fall back to CPU
+    print(f"[{label}] faiss {'GPU' if use_gpu else 'CPU'} KMeans: K={n_components} "
+          f"on {n:,} x {d} points ({niter} iters, {nredo} redo) ...", flush=True)
     t0 = time.time()
     km = faiss.Kmeans(d, n_components, niter=niter, nredo=nredo, verbose=False,
-                      seed=seed, gpu=True, spherical=False)
+                      seed=seed, gpu=use_gpu, spherical=False)
     km.train(data)
     # faiss>=1.14 exposes centroids as a numpy array already; older builds need
     # vector_to_array. Handle both.
@@ -80,7 +81,7 @@ def fit_diagonal_gmm_gpu(data, n_components, seed, eps=1e-6, niter=25,
         centers = np.asarray(km.centroids).reshape(n_components, d)
     else:
         centers = faiss.vector_to_array(km.centroids).reshape(n_components, d)
-    _, assign = km.index.search(data, 1)      # nearest centroid per point (GPU)
+    _, assign = km.index.search(data, 1)      # nearest centroid per point
     labels = assign.ravel()
     time_kmeans = time.time() - t0
     print(f"[{label}]   KMeans in {time_kmeans:.1f}s", flush=True)

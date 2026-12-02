@@ -3,7 +3,9 @@
 Values are read from ``config.toml`` (shared, committed) and then overridden by
 ``config.local.toml`` (your machine only, gitignored) if that file exists.
 Relative entries under ``[paths]`` are resolved against this folder, not the
-current working directory.
+current working directory. Entries that are URLs (``s3://``, ``gs://``,
+``az://``, ``https://``, ...) are kept as is; ``[storage]`` holds the options
+used to open them (see config.toml).
 
 Usage::
 
@@ -31,9 +33,16 @@ def _merge(base, override):
     return base
 
 
+def is_url(value):
+    """True for remote locations such as s3://..., gs://..., az://..., https://..."""
+    return isinstance(value, str) and "://" in value
+
+
 def _resolve(value):
     if isinstance(value, list):
         return [_resolve(v) for v in value]
+    if is_url(value):                    # remote storage: leave untouched
+        return value
     if isinstance(value, str):
         p = Path(value).expanduser()
         return str(p if p.is_absolute() else (HERE / p).resolve())

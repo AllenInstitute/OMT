@@ -341,6 +341,8 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
     from functions import compute_distance_diagonal   # omt/functions.py
 
     def load_gmm(path):
+        if not isinstance(path, (str, os.PathLike)):     # already a fitted mixture
+            return path
         print(f"Loading GMM from {path} ...", flush=True)
         with open(path, "rb") as f:
             d = pickle.load(f)
