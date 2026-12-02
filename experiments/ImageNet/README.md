@@ -6,7 +6,7 @@ This experiment evaluates how well an OT solver scales to large, high-dimensiona
   <img src="../../figures/translation_imagenet.png" alt="OMT alignment of ImageNet images: source images mapped to target images of the same class" width="45%">
 </p>
 
-*OMT maps each source image $x \sim \mathbb{P}_0$ to the target domain $\mathbb{P}_1$. Arrows connect a source image to the target image closest to its transported embedding $T_{\mathrm{OMT}}(x)$. The mapping is learned without access to class labels, yet it aligns each image with an image from the same class.*
+OMT maps each source image $x \sim \mathbb{P}_0$ to the target domain $\mathbb{P}_1$. Arrows connect a source image to the target image closest to its transported embedding $T_{\mathrm{OMT}}(x)$. The mapping is learned without access to class labels, yet it aligns each image with an image from the same class.
 
 ---
 
@@ -14,11 +14,11 @@ This experiment evaluates how well an OT solver scales to large, high-dimensiona
 
 Following the setup of HiRef ([Halmos et al., 2025](https://github.com/raphael-group/HiRef)), we treat alignment as an unpaired transport problem.
 
-1. **Data.** The ImageNet ILSVRC training set: 1,281,166 images, resized to $224 \times 224$.
+1. **Data.** The ImageNet ILSVRC training set: 1,281,166 images, resized to 224 $\times$ 224.
 2. **Embedding.** A pretrained torchvision ResNet-50 encodes each image into its 2048-d penultimate-layer feature. The transport runs directly in this space, with no dimensionality reduction.
 3. **Source and target.** The embeddings are randomly split into a source set and a target set of 640,500 images each.
 4. **Transport.** OMT fits a mixture of 1,000 components to each side and solves the mixture transport problem between them. Learning full covariances in 2048-d is impractical, so every component has a **diagonal covariance**.
-5. **Evaluation.** For each transported source embedding $T_{\mathrm{omt}}(x)$, we look up its nearest target embeddings and check whether they have the same class label as $x$.
+5. **Evaluation.** For each transported source embedding $T_{\mathrm{OMT}}(x)$, we look up its nearest target embeddings and check whether they have the same class label as $x$.
 
 Because the transport problem is solved between components rather than between samples, its cost scales with $K_0 K_1 = 10^6$ component pairs. A sample-level solver would need $640{,}500^2 \approx 4 \cdot 10^{11}$ pairs.
 
