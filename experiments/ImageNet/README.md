@@ -6,7 +6,7 @@ This experiment evaluates how well an OT solver scales to large, high-dimensiona
   <img src="../../figures/translation_imagenet.png" alt="OMT alignment of ImageNet images: source images mapped to target images of the same class" width="45%">
 </p>
 
-OMT maps each source image $x \sim \mathbb{P}_0$ to the target domain $\mathbb{P}_1$. Arrows connect a source image to the target image closest to its transported embedding $T_{\mathrm{OMT}}(x)$. The mapping is learned without access to class labels, yet it aligns each image with an image from the same class.
+*OMT maps each source image $x \sim \mathbb{P}_0$ to the target domain $\mathbb{P}_1$. Arrows connect a source image to the target image closest to its transported embedding $T_{\mathrm{OMT}}(x)$. The mapping is learned without access to class labels, yet it aligns each image with an image from the same class.*
 
 ---
 
