@@ -17,21 +17,9 @@ Following the setup of HiRef ([Halmos et al., 2025](https://github.com/raphael-g
 1. **Data.** The ImageNet ILSVRC training set: 1,281,166 images, resized to 224 $\times$ 224.
 2. **Embedding.** A pretrained torchvision ResNet-50 encodes each image into its 2048-d penultimate-layer feature. The transport runs directly in this space, with no dimensionality reduction.
 3. **Source and target.** The embeddings are randomly split into a source set and a target set of 640,500 images each.
-4. **Transport.** OMT fits a mixture of 1,000 components to each side and solves the mixture transport problem between them. Learning full covariances in 2048-d is impractical, so every component has a **diagonal covariance**.
-5. **Evaluation.** For each transported source embedding $T_{\mathrm{OMT}}(x)$, we look up its nearest target embeddings and check whether they have the same class label as $x$.
+5. **Evaluation.** For each transported source embedding, we look up its nearest target embeddings and check whether they have the same class label as $x$.
 
-Because the transport problem is solved between components rather than between samples, its cost scales with $K_0 K_1 = 10^6$ component pairs. A sample-level solver would need $640{,}500^2 \approx 4 \cdot 10^{11}$ pairs.
-
-### Method details
-
-- **Mixture fitting** (`fit_gmm.py`). GPU k-means (faiss) with $K = 1000$ clusters on each side. Each cluster gives one diagonal Gaussian component: its weight is the cluster's share of the points, its mean is the cluster mean, and its variance is the per-dimension cluster variance ($+10^{-6}$). There is no EM refinement.
-- **Component cost.** The closed-form entropic Gaussian cost $D_{\varepsilon_1}$ between every source/target component pair, with $\varepsilon_1 = 0.01$. For diagonal covariances it reduces to the per-dimension form in `omt/functions.py: compute_distance_diagonal`.
-- **Component coupling $\Omega$.** Entropic OT between the mixing weights (Sinkhorn, $\varepsilon_2 = 0.01$) on the max-normalized cost matrix.
-- **Point map.** Each source point $x$ is assigned to its most likely source component $i$. The target component is $j = \arg\max_j \omega_{ij}$, and the point is moved by the diagonal Gaussian map between the two components:
-
-  ```math
-  T(x) = (x - \mu_i) \odot \sqrt{\sigma_j^2 / \sigma_i^2} + \mu_j
-  ```
+---
 
 ### Metrics
 
