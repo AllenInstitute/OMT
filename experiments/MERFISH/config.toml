@@ -1,0 +1,35 @@
+# Data and code locations for the MERFISH alignment experiment.
+#
+# Relative paths are resolved against this folder. Do not put machine-specific
+# paths here: copy the keys you need into config.local.toml (gitignored), which
+# overrides this file.
+
+[paths]
+# Directories added to sys.path. They must provide the OMT helpers
+# (functions.py, solver.py, omt_vis_tools.py -- see ./omt) and HiRef
+# (FRLC.py, HR_OT.py, rank_annealing.py, util_merfish.py).
+code_dirs = [
+    ".",
+    "omt",
+    "path/to/HiRef/src",
+]
+
+# Local copy of the Vizgen MERFISH CSVs. Files missing here are fetched from [s3].
+data_dir = "data/MERFISH/vizgen"
+
+# Output figures and CSV summaries.
+figures_dir = "figures/merfish"
+results_dir = "results"
+
+# Vizgen MERFISH Mouse Brain Receptor Map, slice 2 (replicates 3 and 2).
+[data]
+metadata_1 = "datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate3_cell_metadata_S2R3.csv"
+metadata_2 = "datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate2_cell_metadata_S2R2.csv"
+gene_1 = "datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate3_cell_by_gene_S2R3.csv"
+gene_2 = "datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate2_cell_by_gene_S2R2.csv"
+
+# Optional S3 source for the CSVs above (key = prefix + file name).
+[s3]
+aws_profile = "your-aws-profile"
+bucket = "your-bucket"
+prefix = "Datasets/MERFISH/vizgen/"

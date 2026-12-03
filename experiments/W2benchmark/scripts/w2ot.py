@@ -4,6 +4,10 @@ import gc
 import wandb
 import numpy as np
 import os
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import PATHS  # data / output locations: config.toml (+ config.local.toml)
+RESULTS_DIR = PATHS["results_dir"]
 import pdb
 import time
 import tracemalloc
@@ -423,7 +427,7 @@ for rep in range(repetitions):
                     
                 # Updated EXP_NAME to reflect W2OT
                 EXP_NAME = f'series_2_{BENCHMARK}_W2OT_MLP_DIM_{DIM}_Epoch_{max_iter}_run_{rep}_numSmp_{Num_SMP}_noise_Gauss_{noise_scale}_p_drop_{p_drop_out}'
-                save_path = f'./results/w2ot/{EXP_NAME}'
+                save_path = f'{RESULTS_DIR}/w2ot/{EXP_NAME}'
                 os.makedirs(save_path, exist_ok=True)
 
                 final_metrics = {

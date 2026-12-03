@@ -10,6 +10,10 @@ from sklearn.decomposition import PCA
 import tracemalloc
 import pickle
 import os
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import PATHS  # data / output locations: config.toml (+ config.local.toml)
+RESULTS_DIR = PATHS["results_dir"]
 
 from src import distributions
 from src import map_benchmark
@@ -200,6 +204,6 @@ performance_dict['K1'] = K1
 performance_dict['repetitions'] = repetitions
 
 EXP_NAME = f'GMMOT_vs_OMT_Mix3toMix10_Dim_{d}_K0_{K0}_K1_{K1}_2'
-save_path = f'./results/{EXP_NAME}'
+save_path = f'{RESULTS_DIR}/{EXP_NAME}'
 os.makedirs(save_path, exist_ok=True)
 np.save(f'{save_path}/summary.npy', performance_dict)

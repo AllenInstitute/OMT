@@ -1,4 +1,8 @@
 import os, sys
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import PATHS  # data / output locations: config.toml (+ config.local.toml)
+RESULTS_DIR = PATHS["results_dir"]
 sys.path.append("..")
 import matplotlib
 import numpy as np
@@ -85,7 +89,7 @@ for rep in range(10):
         EXP_NAME = f'{BENCHMARK}_EPSILON_{eps}_GMMOT_DIM_{d}_Epoch_{max_iter}_{K0}_{K1}_run_{rep}_numSmp_{n_samples}' + \
                         f'_noise_Gauss_0.0_p_drop_0.0'
                         
-        save_path = f'./results/gmmot/{EXP_NAME}'
+        save_path = f'{RESULTS_DIR}/gmmot/{EXP_NAME}'
         os.makedirs(save_path, exist_ok=True)
         print(f"Running {rep} for dim {d}")
         tracemalloc.start()
@@ -243,7 +247,7 @@ for rep in range(10):
                 omt_dict = dict()
                 omt_dict['solver'] = solver_dict
                 omt_dict['omt_w'] = omt_w
-                filename = f'./results/gmmot/{EXP_NAME}/omt_solver.pkl'
+                filename = f'{RESULTS_DIR}/gmmot/{EXP_NAME}/omt_solver.pkl'
                 with open(filename, 'wb') as pkl_file:
                     pickle.dump(omt_dict, pkl_file)
 

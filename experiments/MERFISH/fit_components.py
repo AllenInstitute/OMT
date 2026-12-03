@@ -9,28 +9,34 @@ import matplotlib.pyplot as plt
 from sklearn.metrics.pairwise import cosine_similarity
 
 
-bucket_name = 'pga-genomics-wg-802451596237-us-west-2'
-filehandle_hrot = './'
-filehandle_nbs = './Datasets/MERFISH/vizgen/'
+# All data / code / output locations come from config.toml (+ config.local.toml).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config import CONFIG, PATHS, add_code_dirs
+
+bucket_name = CONFIG["s3"]["bucket"]
+s3_prefix = CONFIG["s3"]["prefix"]
+data_dir = PATHS["data_dir"]
+figures_dir = PATHS["figures_dir"]
+results_dir = PATHS["results_dir"]
+os.makedirs(figures_dir, exist_ok=True)
+os.makedirs(results_dir, exist_ok=True)
 
 # The MERFISH CSVs are read from the local Datasets/ copy when present; the S3
 # session is only created (lazily) if a file is missing locally.
 s3 = None
 def _load_csv_bytes(name):
-    local_path = os.path.join(filehandle_nbs, name)
+    local_path = os.path.join(data_dir, name)
     if os.path.exists(local_path):
         with open(local_path, "rb") as fh:
             return BytesIO(fh.read())
     global s3
     if s3 is None:
-        session = boto3.Session(profile_name="802451596237_StorageWorkgroupRW")
+        session = boto3.Session(profile_name=CONFIG["s3"]["aws_profile"])
         s3 = session.client('s3')
-    obj = s3.get_object(Bucket=bucket_name, Key=filehandle_nbs + name)
+    obj = s3.get_object(Bucket=bucket_name, Key=s3_prefix + name)
     return BytesIO(obj['Body'].read())
 
-sys.path.insert(0, filehandle_hrot)
-sys.path.insert(0, filehandle_hrot + '/omt/')
-sys.path.insert(0, filehandle_hrot + '/src/')
+add_code_dirs()
 
 import importlib
 import FRLC
@@ -50,12 +56,12 @@ dtype = torch.float32
 um.set_seed(44)
 
 # contains spatial features
-metadata_1 = 'datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate3_cell_metadata_S2R3.csv'
-metadata_2 = 'datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate2_cell_metadata_S2R2.csv'
+metadata_1 = CONFIG["data"]["metadata_1"]
+metadata_2 = CONFIG["data"]["metadata_2"]
 
 # contains expression data
-gene_1 = 'datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate3_cell_by_gene_S2R3.csv'
-gene_2 = 'datasets_mouse_brain_map_BrainReceptorShowcase_Slice2_Replicate2_cell_by_gene_S2R2.csv'
+gene_1 = CONFIG["data"]["gene_1"]
+gene_2 = CONFIG["data"]["gene_2"]
 
 fname1 = _load_csv_bytes(metadata_1)
 fname2 = _load_csv_bytes(metadata_2)
@@ -174,7 +180,7 @@ for Ks, Kt in [(5, 10), (35, 50), (80, 100), (250, 200), (500, 500), (800, 800),
     ax[1].spines['right'].set_color('gray')
     ax[1].spines['left'].set_color('gray')
     ax[1].spines['bottom'].set_color('gray')
-    fig.savefig(filehandle_hrot + f'/figures/merfish/GMM_fit_S1_{Ks}.png', dpi=600, bbox_inches='tight')
+    fig.savefig(os.path.join(figures_dir, f'GMM_fit_S1_{Ks}.png'), dpi=600, bbox_inches='tight')
     plt.close()
 
     color_source = '#ff715b'
@@ -209,7 +215,7 @@ for Ks, Kt in [(5, 10), (35, 50), (80, 100), (250, 200), (500, 500), (800, 800),
     ax[1].spines['right'].set_color('gray')
     ax[1].spines['left'].set_color('gray')
     ax[1].spines['bottom'].set_color('gray')
-    fig.savefig(filehandle_hrot + f'/figures/merfish/GMM_fit_S2_{Kt}.png', dpi=600, bbox_inches='tight')
+    fig.savefig(os.path.join(figures_dir, f'GMM_fit_S2_{Kt}.png'), dpi=600, bbox_inches='tight')
     plt.close()
 
     S2_pred = points_transport(S1_norm, omt_w, solver_dict)
@@ -264,7 +270,7 @@ for Ks, Kt in [(5, 10), (35, 50), (80, 100), (250, 200), (500, 500), (800, 800),
     ax[2].spines['right'].set_color('gray')
     ax[2].spines['left'].set_color('gray')
     ax[2].spines['bottom'].set_color('gray')
-    fig.savefig(filehandle_hrot + f'/figures/merfish/OMT_transport_S1_to_S2_{Ks}_{Kt}.png', dpi=600, bbox_inches='tight')
+    fig.savefig(os.path.join(figures_dir, f'OMT_transport_S1_to_S2_{Ks}_{Kt}.png'), dpi=600, bbox_inches='tight')
     plt.close()
 
     X_fname1.seek(0)                # BytesIO reused across the K loop -> rewind
@@ -340,7 +346,7 @@ for Ks, Kt in [(5, 10), (35, 50), (80, 100), (250, 200), (500, 500), (800, 800),
     summary_df['time_elapsed_sec'] = time_elapsed
 
     summary_df = pd.DataFrame(summary_df)
-    summary_df.to_csv(filehandle_hrot + f'/results/merfish_omt_summary_{Ks}_{Kt}.csv', index=False)
+    summary_df.to_csv(os.path.join(results_dir, f'merfish_omt_summary_{Ks}_{Kt}.csv'), index=False)
 
     fontsize = 22
     marker_size =.5
@@ -383,5 +389,5 @@ for Ks, Kt in [(5, 10), (35, 50), (80, 100), (250, 200), (500, 500), (800, 800),
         ax[2].spines['bottom'].set_color('gray')
         # fig.colorbar(scatter, ax=ax[2], fraction=0.046, pad=0.04)
 
-        fig.savefig(filehandle_hrot + f'/figures/merfish/gene_{gene}_S1_to_S2_{Ks}_{Kt}.png', dpi=600, bbox_inches='tight')
+        fig.savefig(os.path.join(figures_dir, f'gene_{gene}_S1_to_S2_{Ks}_{Kt}.png'), dpi=600, bbox_inches='tight')
         plt.close()

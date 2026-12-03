@@ -65,7 +65,13 @@ PATHS = CONFIG["paths"]
 
 
 def add_code_dirs():
-    """Prepend every directory in PATHS["code_dirs"] to sys.path (in order)."""
+    """Add every directory in PATHS["code_dirs"] to sys.path (in order).
+
+    They go right after this folder, so the scripts here (e.g. omt.py) always take
+    precedence over same-named modules or packages in a code directory.
+    """
+    here = str(HERE)
+    pos = sys.path.index(here) + 1 if here in sys.path else 0
     for d in reversed(PATHS.get("code_dirs", [])):
         if d not in sys.path:
-            sys.path.insert(0, d)
+            sys.path.insert(pos, d)

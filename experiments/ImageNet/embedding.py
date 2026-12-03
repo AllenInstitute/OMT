@@ -2,8 +2,7 @@
 """
 Extract ResNet50 embeddings from ImageNet images and save them as h5ad.
 
-The images are read from `imagenet_dir` in config.toml: a local directory or any
-remote location fsspec can list (s3://, gs://, az://, ...). Under
+The images are read from `imagenet_dir` in config.toml. Under
 `imagenet_dir/<split>/` the images must sit in one sub-folder per class
 (`<synset>/<image>.JPEG`), as in the ILSVRC CLS-LOC train split.
 

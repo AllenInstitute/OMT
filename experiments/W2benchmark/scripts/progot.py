@@ -1,4 +1,8 @@
 import os, sys
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import PATHS  # data / output locations: config.toml (+ config.local.toml)
+RESULTS_DIR = PATHS["results_dir"]
 sys.path.append("..")
 import numpy as np
 import time
@@ -210,7 +214,7 @@ for rep in range(4, repetitions):
             print(f"Costs for noise scale {noise_scale} and dropout {p_drop_out}: {mmd_T}, {L2_T}, {L2_UVP}, {dist}")
                    
             EXP_NAME = f'series_2_{BENCHMARK}_EPSILON_{eps}_ProgOT_DIM_{d}_run_{rep}_numSmp_{n_samples}_noise_Gauss_{noise_scale}_p_drop_{p_drop_out}'
-            save_path = f'./results/progot/{EXP_NAME}'
+            save_path = f'{RESULTS_DIR}/progot/{EXP_NAME}'
             os.makedirs(save_path, exist_ok=True)
 
             # Save the final metrics for visualization

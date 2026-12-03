@@ -1,12 +1,9 @@
-#!/usr/bin/env python3
 """
-HiRef (Hierarchical Refinement OT) alignment of ImageNet ResNet50 embeddings,
-with the same class-preservation evaluation used in run_omt.py.
+HiRef alignment of ImageNet ResNet50 embeddings, evaluated exactly
+like omt.py (shared split, classifier, metrics).
 
 Method
 ------
-Exactly the recipe from experiments/ImageNet._Hiref.ipynb:
-
     rank_schedule = rank_annealing.optimal_rank_schedule(
         n, hierarchy_depth=6, max_Q=int(2**11), max_rank=64)
     hrot = HR_OT.HierarchicalRefinementOT.init_from_point_clouds(
@@ -14,23 +11,8 @@ Exactly the recipe from experiments/ImageNet._Hiref.ipynb:
     F = hrot.run(return_as_coupling=False)
     cost = hrot.compute_OT_cost()
 
-with the notebook's float32 point clouds and its default cost (Euclidean, i.e.
-`sq_Euclidean=False`, the notebook's p=1) and default FRLC solver params.
 HiRef returns a set of Monge pairs (i, j) -- a full 1-1 alignment -- so the
 transport map is T(x_i) = Y[j], landing on an actual target image.
-
-Data & evaluation are shared with run_omt.py (imported from it), so the
-numbers are directly comparable to the sinkhorn / emd / cvx / gmmot runs:
-1. ResNet50 embeddings from <embeddings> (2048-d).
-2. Class-stratified random source/target split: each class contributes the same
-   number of distinct images to X as to Y.
-3. HiRef alignment in the latent space.
-4. Transport cost *and* class preservation -- matched-pair class accuracy plus
-   the frozen ResNet50 `fc` head applied to the transported samples.
-
-Note on sizes: the rank schedule must factorise n exactly, and n must not be
-prime.  optimal_rank_schedule() asserts this; if it fails for your n, adjust
---per-class / --n-classes (e.g. 1000, 2000, 4000, 5000, 10000 all work).
 
 Usage
 -----
@@ -58,8 +40,9 @@ from config import PATHS, add_code_dirs
 add_code_dirs()
 
 # Shared data loading / classifier / metrics -- identical to the OMT experiment.
-from run_omt import (EMB_PATH, OUT_DIR, RESNET_PATH, load_classifier,
-                          load_source_target, nearest_target, predict, topk_hit)
+from omt import (EMB_PATH, OUT_DIR, RESNET_PATH, add_split_eval_args,
+                 evaluate_alignment, load_classifier, load_source_target,
+                 nearest_target, predict, print_alignment, topk_hit)
 
 # HiRef, as imported in the notebook.
 import rank_annealing
@@ -136,6 +119,7 @@ def main():
     parser.add_argument("--emb", default=EMB_PATH)
     parser.add_argument("--device", default=None, help="e.g. cuda:0 or cpu")
     parser.add_argument("--out", default=None, help="path for the JSON report")
+    add_split_eval_args(parser)
     args = parser.parse_args()
 
     device = torch.device(args.device) if args.device else torch.device(
@@ -146,10 +130,11 @@ def main():
     # 1-2. Embeddings, class-stratified random split into source / target.
     X, class_X, Y, class_Y = load_source_target(args.emb, args.n_pairs, args.seed,
                                                 per_class=args.per_class,
-                                                n_classes_subset=args.n_classes)
+                                                n_classes_subset=args.n_classes,
+                                                split=args.split)
     n_side = X.shape[0]
     n_classes = len(np.unique(class_X))
-    per_class = n_side // n_classes
+    per_class = n_side // n_classes if args.split == "stratified" else None
 
     # The notebook builds float32 point clouds on the GPU.
     X_t = torch.tensor(np.array(X)).float().to(device)
@@ -168,7 +153,10 @@ def main():
 
     # Same cost summaries as the OMT script, so the two are comparable.
     # <P, C> for the HiRef permutation, with C = squared Euclidean (as in
-    # run_omt.py's transport_cost_plan) -- P puts mass 1/n on each pair.
+    # omt.py's transport_cost_plan) -- P puts mass 1/n on each pair.
+
+    # Cost and kNN class accuracy (Table 3), the same for every method.
+    ev = evaluate_alignment(X_t, X_hat, Y_t, class_X, class_Y, ks=args.knn_k, device=device)
     sq_pair = torch.norm(X_t - X_hat, dim=1) ** 2
     transport_cost = float(sq_pair.mean())
     displacement = float(torch.norm(X_t - X_hat, dim=1).mean())
@@ -191,9 +179,12 @@ def main():
         "method": "hiref",
         "n_per_side": int(n_side),
         "n_classes": int(n_classes),
-        "per_class_per_side": int(per_class),
+        "split": args.split,
+        "per_class_per_side": per_class,
         "dim": int(X.shape[1]),
         "seed": args.seed,
+        # ── alignment: cost + kNN class accuracy (Table 3) ──
+        **ev,
         # ── transport cost ──
         "transport_cost_plan": transport_cost,                # <P, C>, C squared Euclidean
         "hiref_ot_cost": hiref_cost,                          # compute_OT_cost() (Euclidean)
@@ -222,6 +213,7 @@ def main():
     print(f"HiRef alignment of ImageNet embeddings  |  "
           f"n={n_side} per side ({per_class}/class x {n_classes} classes)")
     print("=" * 68)
+    print_alignment(ev)
     print("-- transport cost")
     print(f"  HiRef compute_OT_cost()             : {hiref_cost:.6f}")
     print(f"  <P, C> (squared Euclidean)          : {transport_cost:.4f}")
@@ -245,7 +237,7 @@ def main():
     print("=" * 68 + "\n")
 
     out_path = args.out or os.path.join(
-        OUT_DIR, f"imagenet_hiref_n{n_side}_c{n_classes}.json")
+        OUT_DIR, f"imagenet_hiref_n{n_side}_c{n_classes}{'_random' if args.split == 'random' else ''}.json")
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(metrics, f, indent=2)

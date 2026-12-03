@@ -4,6 +4,10 @@ import gc
 import wandb
 import numpy as np
 import os
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from config import PATHS  # data / output locations: config.toml (+ config.local.toml)
+RESULTS_DIR = PATHS["results_dir"]
 import time
 import pdb
 import tracemalloc
@@ -114,7 +118,7 @@ BENCHMARK = 'Mix3toMix10'
 LR = 1e-3
 
 
-OUTPUT_PATH = '../benchmarks/' + BENCHMARK
+OUTPUT_PATH = os.path.join(PATHS["benchmarks_dir"], BENCHMARK)
 if not os.path.exists(OUTPUT_PATH):
     os.makedirs(OUTPUT_PATH)
 
@@ -156,7 +160,7 @@ for rep in range(4, 5):
 
         # Create the results directory if it doesn't exist
         origin_name = EXP_NAME = f'series_2_{BENCHMARK}_EPSILON_{EPSILON}_ENOT_DIM_{DIM}_Epoch_{MAX_STEPS}_run_{rep}_numSmp_{Num_SMP}_noise_Gauss_0.0_p_drop_0.0'
-        master_path = f'./results/enot/{origin_name}'
+        master_path = f'{RESULTS_DIR}/enot/{origin_name}'
         training_matrics_fwd = np.load(f'{master_path}/training_metrics_fwd.npy', allow_pickle=True).item()
         training_matrics_inv = np.load(f'{master_path}/training_metrics_inv.npy', allow_pickle=True).item()
             
@@ -270,7 +274,7 @@ for rep in range(4, 5):
             print(f"Costs for noise scale {noise_scale} and dropout {p_drop_out}: {mmd_T}, {L2_T}, {L2_UVP}, {dist}")
                 
             EXP_NAME = f'series_2_{BENCHMARK}_EPSILON_{EPSILON}_ENOT_DIM_{DIM}_Epoch_{MAX_STEPS}_run_{rep}_numSmp_{Num_SMP}_noise_Gauss_{noise_scale}_p_drop_{p_drop_out}'
-            save_path = f'./results/enot/{EXP_NAME}'
+            save_path = f'{RESULTS_DIR}/enot/{EXP_NAME}'
             os.makedirs(save_path, exist_ok=True)
 
             final_metrics = {

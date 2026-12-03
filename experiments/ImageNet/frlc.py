@@ -1,11 +1,8 @@
-#!/usr/bin/env python3
 """
 FRLC (low-rank OT, src/FRLC.py:FRLC_LR_opt) alignment of ImageNet ResNet50
-embeddings, evaluated exactly like run_omt.py / hiref.py.
+embeddings, evaluated exactly like omt.py (shared split, classifier, metrics).
 
-The squared-Euclidean cost is never materialised: it is passed in factored form
-(HR_OT.compute_lr_sqeuclidean_matrix, rank d+2, rescaled as in HiRef).  FRLC
-returns P = Q diag(1/g) R^T of rank r.  Solver params default to those HiRef
+It returns P = Q diag(1/g) R^T of rank r.  Solver params default to those HiRef
 uses for its own FRLC sub-problems (gamma=90, 15-30 iters, tau_in=1e5).
 
 Transport map: barycentric projection T(x_i) = n * (Q diag(1/g) (R^T Y))_i.
@@ -16,6 +13,7 @@ Usage:
 Output:
     <results_dir>/imagenet_frlc_r<rank>_n<n>_c<n_classes>.json
 """
+
 import argparse, json, os, sys, time
 import numpy as np
 import torch
@@ -24,8 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from config import PATHS, add_code_dirs
 add_code_dirs()
-from run_omt import (EMB_PATH, OUT_DIR, RESNET_PATH, load_classifier,
-                          load_source_target, nearest_target, predict, topk_hit)
+from omt import (EMB_PATH, OUT_DIR, RESNET_PATH, add_split_eval_args,
+                 evaluate_alignment, load_classifier, load_source_target,
+                 nearest_target, predict, print_alignment, topk_hit)
 from FRLC import FRLC_LR_opt
 from HR_OT import compute_lr_sqeuclidean_matrix
 
@@ -60,6 +59,7 @@ def main():
     p.add_argument("--device", default=None, help="GPU for classifier / NN search")
     p.add_argument("--solve-device", default="cpu", help="device for the FRLC solve")
     p.add_argument("--out", default=None)
+    add_split_eval_args(p)
     args = p.parse_args()
 
     device = torch.device(args.device) if args.device else torch.device(
@@ -69,7 +69,8 @@ def main():
 
     X, class_X, Y, class_Y = load_source_target(args.emb, args.n_pairs, args.seed,
                                                 per_class=args.per_class,
-                                                n_classes_subset=args.n_classes)
+                                                n_classes_subset=args.n_classes,
+                                                split=args.split)
     n, d = X.shape
     n_classes = len(np.unique(class_X))
     sdev = torch.device(args.solve_device)
@@ -119,6 +120,9 @@ def main():
         match[s:s + 1024] = Pc.argmax(1).cpu().numpy()
     del RT
 
+
+    # Cost and kNN class accuracy (Table 3), the same for every method.
+    ev = evaluate_alignment(X_t, X_hat, Y_t, class_X, class_Y, ks=args.knn_k, device=device)
     displacement = float(torch.norm(X_t - X_hat, dim=1).mean())
     nn_idx, nn_sq = nearest_target_gpu(X_hat, Y_t, device)
     pred_X, top5_X = predict(clf, X, device)
@@ -129,7 +133,10 @@ def main():
         "method": "frlc", "rank": args.rank, "gamma": args.gamma,
         "max_iter": args.max_iter, "min_iter": args.min_iter, "tau_in": args.tau_in,
         "n_per_side": int(n), "n_classes": int(n_classes),
-        "per_class_per_side": int(n // n_classes), "dim": int(d), "seed": args.seed,
+        "split": args.split,
+        "per_class_per_side": int(n // n_classes) if args.split == "stratified" else None,
+        "dim": int(d), "seed": args.seed,
+        **ev,                                  # cost + kNN class accuracy (Table 3)
         "transport_cost_plan": plan_cost,
         "mean_displacement_L2": displacement,
         "mean_dist_to_nearest_target": float(np.sqrt(nn_sq).mean()),
@@ -147,8 +154,9 @@ def main():
         "solve_time_s": solve_time,
     }
     print(json.dumps(m, indent=2))
+    print_alignment(ev)
     out = args.out or os.path.join(
-        OUT_DIR, f"imagenet_frlc_r{args.rank}_n{n}_c{n_classes}.json")
+        OUT_DIR, f"imagenet_frlc_r{args.rank}_n{n}_c{n_classes}{'_random' if args.split == 'random' else ''}.json")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         json.dump(m, f, indent=2)

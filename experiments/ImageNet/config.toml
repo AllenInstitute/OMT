@@ -5,10 +5,10 @@
 # overrides this file key by key.
 
 [paths]
-# Directories added to sys.path: the OMT helpers (omt/functions.py) and the
+# Directories added to sys.path: the OMT helpers (omt_src/functions.py) and the
 # HiRef / FRLC baselines (HiRef/src/HR_OT.py, FRLC.py, rank_annealing.py).
 code_dirs = [
-    "omt",
+    "omt_src",
     "HiRef/src",
 ]
 
@@ -20,14 +20,14 @@ imagenet_dir = "data/imagenet/ILSVRC/Data/CLS-LOC"
 resnet_weights = "model/resnet50-0676ba61.pth"
 
 # Where embedding.py writes imagenet_embeddings_<split>.h5ad and where
-# fit_gmm.py / run_omt.py read and write the fitted mixtures gmm_*.pkl.
+# fit_gmm.py / omt.py read and write the fitted mixtures gmm_*.pkl.
 model_dir = "model"
 
 # ResNet-50 train-split embeddings produced by embedding.py.
 embeddings = "model/imagenet_embeddings_train.h5ad"
 
 # Mixtures fitted by ImageNet.ipynb on the paper's random split; also read by
-# run_omt.py --method gmmot.
+# omt.py --method gmmot.
 gmm = "model/gmm_1000.pkl"
 
 # JSON reports written by the experiment scripts.

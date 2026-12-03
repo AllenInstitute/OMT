@@ -1,7 +1,6 @@
-#!/usr/bin/env python3
 """
-Mini-batch OT (MB) alignment of ImageNet ResNet50 embeddings, evaluated exactly
-like run_omt.py / hiref.py (shared split, classifier, metrics).
+Mini-batch OT alignment of ImageNet ResNet50 embeddings, evaluated exactly
+like omt.py (shared split, classifier, metrics).
 
 Method (mini-batch OT without replacement, as in src/validation.py):
   * shuffle X and Y independently, cut both into aligned batches of size B
@@ -16,6 +15,7 @@ Usage:
 Output:
     <results_dir>/imagenet_mb_<method>_B<B>_n<n>_c<n_classes>.json
 """
+
 import argparse, json, os, sys, time
 import numpy as np
 import ot
@@ -25,8 +25,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from config import PATHS, add_code_dirs
 add_code_dirs()
-from run_omt import (EMB_PATH, OUT_DIR, RESNET_PATH, load_classifier,
-                          load_source_target, nearest_target, predict, topk_hit)
+from omt import (EMB_PATH, OUT_DIR, RESNET_PATH, add_split_eval_args,
+                 evaluate_alignment, load_classifier, load_source_target,
+                 nearest_target, predict, print_alignment, topk_hit)
 
 
 def nearest_target_gpu(X_hat, Y_cpu, device, chunk=256):
@@ -55,6 +56,7 @@ def main():
     p.add_argument("--emb", default=EMB_PATH)
     p.add_argument("--device", default=None)
     p.add_argument("--out", default=None)
+    add_split_eval_args(p)
     args = p.parse_args()
 
     device = torch.device(args.device) if args.device else torch.device(
@@ -64,7 +66,8 @@ def main():
 
     X, class_X, Y, class_Y = load_source_target(args.emb, args.n_pairs, args.seed,
                                                 per_class=args.per_class,
-                                                n_classes_subset=args.n_classes)
+                                                n_classes_subset=args.n_classes,
+                                                split=args.split)
     n, d = X.shape
     n_classes = len(np.unique(class_X))
     X_t = torch.as_tensor(np.asarray(X), dtype=torch.float32)   # CPU; batches go to GPU
@@ -105,6 +108,9 @@ def main():
     solve_time = time.time() - t0
     print(f"solved in {solve_time:.1f}s", flush=True)
 
+
+    # Cost and kNN class accuracy (Table 3), the same for every method.
+    ev = evaluate_alignment(X_t, X_hat, Y_t, class_X, class_Y, ks=args.knn_k, device=device)
     displacement = float(torch.norm(X_t - X_hat, dim=1).mean())
     nn_idx, nn_sq = nearest_target_gpu(X_hat, Y_t, device)
     pred_X, top5_X = predict(clf, X, device)
@@ -114,7 +120,10 @@ def main():
     m = {
         "method": f"minibatch_{args.method}", "batch_size": B, "reg": args.reg,
         "n_per_side": int(n), "n_classes": int(n_classes),
-        "per_class_per_side": int(n // n_classes), "dim": int(d), "seed": args.seed,
+        "split": args.split,
+        "per_class_per_side": int(n // n_classes) if args.split == "stratified" else None,
+        "dim": int(d), "seed": args.seed,
+        **ev,                                  # cost + kNN class accuracy (Table 3)
         "transport_cost_plan": plan_cost,
         "mean_displacement_L2": displacement,
         "mean_dist_to_nearest_target": float(np.sqrt(nn_sq).mean()),
@@ -132,8 +141,9 @@ def main():
         "solve_time_s": solve_time, "n_batches": len(starts),
     }
     print(json.dumps(m, indent=2))
+    print_alignment(ev)
     out = args.out or os.path.join(
-        OUT_DIR, f"imagenet_mb_{args.method}_B{B}_n{n}_c{n_classes}.json")
+        OUT_DIR, f"imagenet_mb_{args.method}_B{B}_n{n}_c{n_classes}{'_random' if args.split == 'random' else ''}.json")
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         json.dump(m, f, indent=2)

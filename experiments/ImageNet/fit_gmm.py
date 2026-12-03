@@ -1,22 +1,18 @@
-#!/usr/bin/env python3
 """
 Fit a diagonal Gaussian mixture to the ImageNet ResNet50 embeddings, once for the
 source cloud and once for the target cloud, and save both under <model_dir>.
 
-Steps (exactly the requested pipeline -- no EM refinement):
-  1. GPU KMeans (faiss) with K clusters on the embeddings.
+Steps:
+  1. GPU KMeans with K clusters on the embeddings.
   2. From the hard cluster assignment, estimate each component's parameters:
          weight_k = n_k / n
          mean_k   = mean of the points in cluster k
          var_k    = per-dimension variance of the points in cluster k   (+ eps)
-     Only the DIAGONAL of the covariance is estimated -- we are not learning a
-     full covariance.
-  3. Package as an sklearn GaussianMixture(covariance_type='diag') so downstream
-     code (omt component OT, points_transport) can consume gmm.means_/
-     .covariances_/.weights_/.predict just as with a fitted mixture.
+     Only the diagonal elements of the covariance is estimated.
+  3. Package as an sklearn GaussianMixture(covariance_type='diag').
 
 Run once per side; the source and target mixtures are fit on the SAME
-class-stratified split used by run_omt.py / hiref.py so everything
+class-stratified split used by omt.py / hiref.py so everything
 downstream stays comparable.
 
 Output (under <model_dir> from config.toml by default):
@@ -27,7 +23,6 @@ Output (under <model_dir> from config.toml by default):
 Usage
 -----
     python fit_gmm.py --per-class 366 --n-components 1000
-    python fit_gmm.py --per-class 1   --n-components 200
 """
 
 import argparse
@@ -47,7 +42,7 @@ from config import PATHS, add_code_dirs
 add_code_dirs()
 
 # Same class-stratified split as the OMT / HiRef experiments.
-from run_omt import EMB_PATH, MODEL_DIR, load_source_target
+from omt import EMB_PATH, MODEL_DIR, load_source_target, mixture_tag
 
 
 
@@ -149,14 +144,17 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--emb", default=EMB_PATH)
     parser.add_argument("--model-dir", default=MODEL_DIR)
+    parser.add_argument("--split", default="stratified", choices=["stratified", "random"],
+                        help="split to fit on; must match the one passed to omt.py")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
 
-    # Class-stratified split -> source cloud X, target cloud Y (same as OMT/HiRef).
+    # Same split as omt.py / hiref.py -> source cloud X, target cloud Y.
     X, class_X, Y, class_Y = load_source_target(args.emb, args.n_pairs, args.seed,
                                                 per_class=args.per_class,
-                                                n_classes_subset=args.n_classes)
+                                                n_classes_subset=args.n_classes,
+                                                split=args.split)
     n_side = X.shape[0]
     n_classes = len(np.unique(class_X))
 
@@ -169,11 +167,12 @@ def main():
                                          nredo=args.kmeans_redo, label="target")
 
     os.makedirs(args.model_dir, exist_ok=True)
-    tag = f"n{n_side}_c{n_classes}_K{args.n_components}"
+    tag = mixture_tag(n_side, n_classes, args.n_components, args.split)
     meta = {"n_per_side": int(n_side), "n_classes": int(n_classes),
             "n_components": int(args.n_components), "cov_type": "diag",
             "seed": int(args.seed), "emb": args.emb,
-            "per_class": int(n_side // n_classes)}
+            "split": args.split,
+            "per_class": int(n_side // n_classes) if args.split == "stratified" else None}
 
     p_s = os.path.join(args.model_dir, f"gmm_s_{tag}.pkl")
     p_t = os.path.join(args.model_dir, f"gmm_t_{tag}.pkl")

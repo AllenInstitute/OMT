@@ -11,6 +11,10 @@ from .icnn import ConvICNN64, DenseICNN
 from .tools import freeze, load_resnet_G
 
 import gc
+import os
+
+from config import PATHS  # benchmarks_dir: experiments/W2benchmark/config.toml
+BENCHMARKS_DIR = PATHS["benchmarks_dir"]
 
 def get_linear_transport_map(mean1, cov1, mean2, cov2):
     """Compute the linear optimal transport map weight matrix and bias vector between two distributions."""
@@ -151,7 +155,7 @@ class CelebA64Benchmark(PotentialMapBenchmark):
         assert which in ["Early", "Mid", "Late"]
         
         # Load ResNet and Create Input Sampler
-        resnet = load_resnet_G('../benchmarks/CelebA64/Final_G.pt')
+        resnet = load_resnet_G(os.path.join(BENCHMARKS_DIR, 'CelebA64', 'Final_G.pt'))
         input_sampler = distributions.NormalNoiseTransformer(std=0.01).fit(
             distributions.PushforwardTransformer(resnet).fit(
                 distributions.StandardNormalSampler(dim=128), estimate_cov=False
@@ -164,7 +168,7 @@ class CelebA64Benchmark(PotentialMapBenchmark):
         D1 = ConvICNN64().to(device); 
         D1.load_state_dict(
             torch.load(
-                f'../benchmarks/CelebA64/{which}_v1.pt',
+                f'{BENCHMARKS_DIR}/CelebA64/{which}_v1.pt',
                 map_location=lambda storage, loc: storage
             )
         )
@@ -174,7 +178,7 @@ class CelebA64Benchmark(PotentialMapBenchmark):
         D2 = ConvICNN64().to(device);
         D2.load_state_dict(
             torch.load(
-                f'../benchmarks/CelebA64/{which}_v2.pt',
+                f'{BENCHMARKS_DIR}/CelebA64/{which}_v2.pt',
                 map_location=lambda storage, loc: storage
             )
         )
@@ -207,7 +211,7 @@ class Mix3ToMix10Benchmark(PotentialMapBenchmark):
         ).to(device)
         D1.load_state_dict(
             torch.load(
-                f'./benchmarks/Mix3toMix10/{dim}_v1.pt',
+                f'{BENCHMARKS_DIR}/Mix3toMix10/{dim}_v1.pt',
                 map_location=lambda storage, loc: storage
             )
         )
@@ -219,7 +223,7 @@ class Mix3ToMix10Benchmark(PotentialMapBenchmark):
         ).to(device)
         D2.load_state_dict(
             torch.load(
-                f'./benchmarks/Mix3toMix10/{dim}_v2.pt',
+                f'{BENCHMARKS_DIR}/Mix3toMix10/{dim}_v2.pt',
                 map_location=lambda storage, loc: storage
             )
         ) 

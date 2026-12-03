@@ -1,41 +1,53 @@
-#!/usr/bin/env python3
 """
-Optimal-transport alignment of ImageNet ResNet50 embeddings, with class-preservation.
+OMT alignment of ImageNet ResNet50 embeddings, with class-preservation.
 
 Pipeline
 --------
 1. Load the ResNet50 embeddings (<embeddings>, 2048-d,
    produced by embedding.py) together with their ground-truth class ids.
-2. Randomly split a subsample into a *source* set X and a *target* set Y,
-   stratified by class: every class puts the same number of (distinct) images in
-   X as in Y.  The halves are disjoint, share an identical class histogram, and
-   the ground-truth alignment is therefore class-preserving.
+2. Randomly split a subsample into a *source* set X and a *target* set Y
+   (disjoint halves), with --split:
+     stratified (default): every class puts the same number of distinct images
+                 in X as in Y (--per-class), so both halves have identical class
+                 histograms;
+     random    : the paper's protocol (Table 3), --n-pairs random images per
+                 side regardless of class.
 3. Solve an OT problem between X and Y in the latent space.  The three
-   sample-level solvers are the ones omt/solver.py offers:
+   sample-level solvers are the ones omt_src/solver.py offers:
      --method sinkhorn : entropic OT, Bregman projections (default, GPU)
      --method emd      : exact (unregularised) OT, network simplex ('w2' there)
      --method cvx      : the conic programme min <C,P> + reg*KL(P||ab^T) solved
                          with cvxpy/SCS -- exact but O(n^2) variables, so slow;
                          pair it with --n-classes / --per-class to size down
+     --method omt      : OMT between the diagonal mixtures saved by fit_gmm.py
+                         (entropic Gaussian component cost eps_gmm, coupling
+                         solved with Sinkhorn or cvx, eps_w)
      --method gmmot    : GMM-OT, i.e. OT between the mixture components fitted in
-                         gmm.py (<model_dir>/gmm_1000.pkl), the point map being
+                         the `gmm` file of config.toml (gmm_1000.pkl), the point map being
                          the per-component Gaussian (diagonal) transport map.
-4. Report the transport cost *and* how well the alignment preserves the class id:
-     - matched-pair accuracy: class of x vs class of its transported partner in Y,
-     - classifier accuracy on the transported points T(x), obtained by pushing
-       T(x) through the frozen ResNet50 classifier head (`fc`) loaded from
-       <resnet_weights>.
+4. Report, for every method, the alignment metrics of Table 3 from one shared
+   function, evaluate_alignment():
+     - cost: mean Euclidean displacement ||x - T(x)||,
+     - kNN class accuracy (--knn-k, default 1 5): fraction of T(x) with at least
+       one of its k nearest target images in the class of x,
+   plus diagnostics: matched-pair class accuracy, and the frozen ResNet50
+   classifier head (`fc`, from <resnet_weights>) applied to T(x).
 
 Usage
 -----
-    python run_omt.py --n-pairs 10000 --method sinkhorn --reg 0.01
-    python run_omt.py --per-class 5   --method emd        # 5 per class per side
-    python run_omt.py --n-classes 200 --per-class 2 --method cvx
-    python run_omt.py --n-pairs 5000  --method gmmot      # needs gmm_1000.pkl
+    python omt.py --n-pairs 10000 --method sinkhorn --reg 0.01
+    python omt.py --per-class 5   --method emd        # 5 per class per side
+    python omt.py --n-classes 200 --per-class 2 --method cvx
+    python omt.py --n-pairs 5000  --method gmmot      # needs gmm_1000.pkl
+
+    # OMT in the paper setting (Table 3); fit the mixtures on the same split first
+    python fit_gmm.py --split random --n-pairs 640500 --n-components 1000
+    python omt.py     --split random --n-pairs 640500 --n-components 1000 --method omt
 
 Output
 ------
-    <results_dir>/imagenet_omt_<method>_n<n>.json   (all reported metrics)
+    <results_dir>/imagenet_omt_<method>_n<n>_c<classes>[_K<K>][_random].json
+    keys "cost", "knn_acc_top1", "knn_acc_top5" hold the Table 3 metrics.
 """
 
 import argparse
@@ -65,19 +77,22 @@ OUT_DIR = PATHS["results_dir"]
 
 # ── Data ─────────────────────────────────────────────────────────────────────
 def load_source_target(emb_path, n_pairs, seed, per_class=None, n_classes_subset=None,
-                       label_key="class_idx"):
-    """Class-stratified random split of the embeddings into a source and target half.
+                       label_key="class_idx", split="stratified"):
+    """Random split of the embeddings into disjoint source and target sets.
 
-    Every class contributes exactly `per_class` *distinct* images to the source
-    and `per_class` other distinct images to the target, so X and Y are disjoint
-    sets of images with identical class histograms (uniform over the classes).
-    Which images go where -- and which of the two halves each image lands in --
-    is random.
+    split="stratified" (default): every class contributes exactly `per_class`
+        distinct images to the source and `per_class` other distinct images to
+        the target, so X and Y have identical class histograms. `per_class` is
+        taken from the argument if given, else n_pairs // n_classes.
+    split="random": the paper's protocol (Table 3). The images are shuffled and
+        the first `n_pairs` go to the source, the next `n_pairs` to the target
+        (capped at half of the images), regardless of class.
 
-    `per_class` is taken from the argument if given, else n_pairs // n_classes.
-
-    Returns (X, class_X, Y, class_Y), both of shape (per_class * n_classes, d).
+    `n_classes_subset` restricts both splits to a random subset of the classes.
+    Returns (X, class_X, Y, class_Y).
     """
+    if split not in ("stratified", "random"):
+        raise ValueError(f"split must be 'stratified' or 'random', got {split!r}")
     with h5py.File(emb_path, "r") as f:
         n_total, dim = f["X"].shape
         print(f"Reading class labels for {n_total:,} images ...", flush=True)
@@ -94,35 +109,44 @@ def load_source_target(emb_path, n_pairs, seed, per_class=None, n_classes_subset
             print(f"Restricting to {n_classes_subset} randomly chosen classes", flush=True)
         n_classes = len(classes)
 
-        if per_class is None:
-            per_class = n_pairs // n_classes
-        if per_class < 1:
-            raise ValueError(
-                f"--n-pairs {n_pairs} over {n_classes} classes gives < 1 sample per "
-                f"class per side; use --n-pairs >= {n_classes} or set --per-class"
-            )
-        need = 2 * per_class                      # per_class for source + per_class for target
-        short = classes[counts < need]
-        if len(short) > 0:
-            raise ValueError(
-                f"{len(short)} class(es) have fewer than {need} images "
-                f"(smallest: {counts.min()}); reduce --per-class to "
-                f"{counts.min() // 2}"
-            )
-
-        src_rows, tgt_rows = [], []
-        for c in classes:
-            pool = np.flatnonzero(all_labels == c)
-            take = rng.choice(pool, size=need, replace=False)   # distinct images
-            src_rows.append(take[:per_class])                   # random half -> source
-            tgt_rows.append(take[per_class:])                   # other half -> target
-        src_rows = np.concatenate(src_rows)
-        tgt_rows = np.concatenate(tgt_rows)
-
-        n_side = per_class * n_classes
-        print(f"Stratified split: {per_class} image(s) per class per side, "
-              f"{n_classes} classes -> {n_side:,} per side "
-              f"({2 * n_side:,} / {n_total:,} images, {dim}-d)", flush=True)
+        if split == "random":
+            if per_class is not None:
+                raise ValueError("--per-class applies to --split stratified only; "
+                                 "use --n-pairs with --split random")
+            pool = np.flatnonzero(np.isin(all_labels, classes))
+            n_side = min(n_pairs, len(pool) // 2)
+            take = rng.permutation(pool)[:2 * n_side]
+            src_rows, tgt_rows = take[:n_side], take[n_side:]
+            print(f"Random split: {n_side:,} per side from {len(pool):,} images "
+                  f"({n_classes} classes, {dim}-d)", flush=True)
+        else:
+            if per_class is None:
+                per_class = n_pairs // n_classes
+            if per_class < 1:
+                raise ValueError(
+                    f"--n-pairs {n_pairs} over {n_classes} classes gives < 1 sample per "
+                    f"class per side; use --n-pairs >= {n_classes} or set --per-class"
+                )
+            need = 2 * per_class                  # per_class for source + per_class for target
+            short = classes[counts < need]
+            if len(short) > 0:
+                raise ValueError(
+                    f"{len(short)} class(es) have fewer than {need} images "
+                    f"(smallest: {counts.min()}); reduce --per-class to "
+                    f"{counts.min() // 2}, or use --split random"
+                )
+            src_rows, tgt_rows = [], []
+            for c in classes:
+                cls_pool = np.flatnonzero(all_labels == c)
+                take = rng.choice(cls_pool, size=need, replace=False)   # distinct images
+                src_rows.append(take[:per_class])                       # random half -> source
+                tgt_rows.append(take[per_class:])                       # other half -> target
+            src_rows = np.concatenate(src_rows)
+            tgt_rows = np.concatenate(tgt_rows)
+            n_side = per_class * n_classes
+            print(f"Stratified split: {per_class} image(s) per class per side, "
+                  f"{n_classes} classes -> {n_side:,} per side "
+                  f"({2 * n_side:,} / {n_total:,} images, {dim}-d)", flush=True)
 
         # h5py fancy indexing needs increasing, unique indices -> read sorted, then
         # scatter back to the original (random) order.
@@ -130,7 +154,7 @@ def load_source_target(emb_path, n_pairs, seed, per_class=None, n_classes_subset
 
         # Large splits: one sequential read of the whole matrix is far faster than
         # h5py fancy indexing with hundreds of thousands of scattered rows.
-        full = f["X"][:] if 2 * per_class * n_classes > 50000 else None
+        full = f["X"][:] if 2 * n_side > 50000 else None
 
         def read_rows(rows):
             if full is not None:
@@ -142,6 +166,7 @@ def load_source_target(emb_path, n_pairs, seed, per_class=None, n_classes_subset
 
         X = read_rows(src_rows)
         Y = read_rows(tgt_rows)
+        del full
         print(f"  read in {time.time() - t0:.1f}s", flush=True)
 
     class_X = all_labels[src_rows]
@@ -153,14 +178,32 @@ def load_source_target(emb_path, n_pairs, seed, per_class=None, n_classes_subset
     Y, class_Y = Y[pY], class_Y[pY]
 
     assert len(np.intersect1d(src_rows, tgt_rows)) == 0, "source/target overlap"
-    hX = np.bincount(class_X, minlength=n_classes)
-    hY = np.bincount(class_Y, minlength=n_classes)
-    assert np.array_equal(hX, hY), "class histograms differ between source and target"
+    if split == "stratified":
+        hX = np.bincount(class_X, minlength=int(all_labels.max()) + 1)
+        hY = np.bincount(class_Y, minlength=int(all_labels.max()) + 1)
+        assert np.array_equal(hX, hY), "class histograms differ between source and target"
 
     print(f"source X: {X.shape} ({len(np.unique(class_X))} classes) | "
-          f"target Y: {Y.shape} ({len(np.unique(class_Y))} classes) | "
-          f"identical class histograms, {per_class} per class each", flush=True)
+          f"target Y: {Y.shape} ({len(np.unique(class_Y))} classes) | split={split}",
+          flush=True)
     return X, class_X, Y, class_Y
+
+
+def mixture_tag(n_side, n_classes, n_components, split="stratified"):
+    """File tag of the mixtures written by fit_gmm.py and read by omt.py --method omt."""
+    prefix = "random_" if split == "random" else ""
+    return f"{prefix}n{n_side}_c{n_classes}_K{n_components}"
+
+
+def add_split_eval_args(parser):
+    """--split and --knn-k, shared by every script in this folder."""
+    parser.add_argument("--split", default="stratified", choices=["stratified", "random"],
+                        help="stratified: equal images per class on both sides "
+                             "(--per-class); random: the paper's split, --n-pairs "
+                             "random images per side regardless of class")
+    parser.add_argument("--knn-k", type=int, nargs="+", default=[1, 5],
+                        help="k values for the kNN class accuracy (default: 1 5)")
+    return parser
 
 
 # ── ResNet50 classification head ─────────────────────────────────────────────
@@ -216,9 +259,9 @@ def squared_cost_matrix(X_t, Y_t, chunk=2048):
 def solve_sample_ot(X_t, Y_t, method, reg, max_iter, stop_thr, cvx_solver="SCS"):
     """Sample-level OT between the two point clouds. Returns (plan, C, info).
 
-    The three solvers mirror the ones offered by omt/solver.py:
+    The three solvers mirror the ones offered by omt_src/solver.py:
       sinkhorn : entropic regularisation, Bregman projections (GPU)
-      emd      : exact OT, network simplex  (= 'w2' in omt/solver.py)
+      emd      : exact OT, network simplex  (= 'w2' in omt_src/solver.py)
       cvx      : the LP/KL programme solved with a conic solver (SCS via cvxpy),
                  i.e. min <C,P> + reg * KL(P || a b^T) s.t. P1 = a, P^T 1 = b
     """
@@ -258,7 +301,7 @@ def solve_sample_ot(X_t, Y_t, method, reg, max_iter, stop_thr, cvx_solver="SCS")
         x = cvx.Variable((n, m), nonneg=True)
         objective = cvx.sum(cvx.multiply(C_np, x))
         if reg > 0:
-            # Same KL penalty as omt/solver.py (0 reg -> plain LP).
+            # Same KL penalty as omt_src/solver.py (0 reg -> plain LP).
             objective = objective + reg * cvx.sum(
                 cvx.kl_div(x, a_np[:, None] @ b_np[None, :]))
         problem = cvx.Problem(cvx.Minimize(objective),
@@ -306,11 +349,11 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
               max_iter, stop_thr, cvx_solver="SCS", seed=0):
     """OMT: entropic-Gaussian OT between the *saved* diagonal mixtures.
 
-    This is the real OMT of omt/solver.py, not sample-level OT and not Bures/W2
+    This is the real OMT of omt_src/solver.py, not sample-level OT and not Bures/W2
     GMM-OT.  The distinction:
       * GMM-OT  -> Bures-Wasserstein W2^2 between components (eps = 0).
       * OMT     -> the closed-form *entropic*-Gaussian transport distance
-                   (omt/functions.py, eps_gmm > 0).
+                   (omt_src/functions.py, eps_gmm > 0).
 
     The mixtures gmm_s / gmm_t are the ones fitted once by fit_gmm.py
     (GPU KMeans -> diagonal Gaussian params).  We only *load* them here; there is
@@ -326,7 +369,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
     eig(AB) -> elementwise A*B, trace -> sum over the diagonal, every other term
     identical.  We therefore call that diagonal specialization -- same closed
     form, same numbers, tractable memory -- with the (K_s, K_t) `eps_gmm_mat`
-    built exactly as omt/solver.py does.
+    built exactly as omt_src/solver.py does.
 
     Weight coupling.  omt_w solves the same programme as gmmomt_vectorized:
       cvx      : min <C, w> + eps_w * KL(w || a b^T)   (cvxpy/SCS)
@@ -338,7 +381,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
     (points_transport instead *samples* i and j; argmax concentrates mass on the
     dominant target and scores higher on label preservation.)
     """
-    from functions import compute_distance_diagonal   # omt/functions.py
+    from functions import compute_distance_diagonal   # omt_src/functions.py
 
     def load_gmm(path):
         if not isinstance(path, (str, os.PathLike)):     # already a fitted mixture
@@ -370,7 +413,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
           f"({K_s} x {K_t} components, d={d})", flush=True)
 
     # eps_gmm_mat -- the (K_s, K_t) matrix of entropic-Gaussian eps, built exactly
-    # as omt/solver.py's gmmomt_vectorized does before calling vectorized_eogt_dist.
+    # as omt_src/solver.py's gmmomt_vectorized does before calling vectorized_eogt_dist.
     eps_gmm_mat = np.full(K_s * K_t, eps_gmm).reshape(K_s, K_t)
 
     print(f"Computing entropic-Gaussian component cost "
@@ -388,7 +431,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
 
     t0 = time.time()
     if method == "sinkhorn":
-        reg = float(min(eps_w, 0.1))            # omt/solver.py caps eps_w at 0.1
+        reg = float(min(eps_w, 0.1))            # omt_src/solver.py caps eps_w at 0.1
         print(f"Solving component OT (sinkhorn, eps_w={reg}) ...", flush=True)
         omt_w, log = ot.bregman.sinkhorn(alpha_s, alpha_t, C_norm, reg,
                                          numItermax=max_iter, stopThr=stop_thr,
@@ -423,7 +466,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
           flush=True)
 
     # Point-level pushforward T(x) = (x - mu_i) * sqrt(var_j / var_i) + mu_j.
-    # Argmax (greedy) variant of omt/functions.py:points_transport: rather than
+    # Argmax (greedy) variant of omt_src/functions.py:points_transport: rather than
     # *sampling* the source/target components (predict_proba / omt_w[i,:]/sum),
     # each x is assigned its most likely source component i and the single most
     # strongly coupled target component j = argmax_j omt_w[i, j].  This
@@ -457,12 +500,12 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
 def solve_gmm_ot(X_t, gmm_path, reg, max_iter, stop_thr):
     """GMM-OT: OT between mixture components, then the per-pair Gaussian map.
 
-    The mixtures are the ones fitted in gmm.py.  Each 1source point is
+    The mixtures are read from the `gmm` file of config.toml.  Each source point is
     assigned to its most likely source component i, that component is mapped to
     the target component j carrying most of the coupling mass of row i, and the
     point is pushed forward by the diagonal Gaussian transport map between them.
     """
-    from functions import compute_distance_diagonal  # omt/functions.py
+    from functions import compute_distance_diagonal  # omt_src/functions.py
 
     print(f"Loading GMMs from {gmm_path} (large file, may take a while) ...", flush=True)
     t0 = time.time()
@@ -550,6 +593,66 @@ def topk_hit(topk_idx, labels):
     return float(np.mean([labels[i] in topk_idx[i] for i in range(len(labels))]))
 
 
+def knn_class_accuracy(X_hat, Y_t, class_X, class_Y, ks=(1, 5), device=None, chunk=2048):
+    """Fraction of rows of X_hat whose k nearest rows of Y_t include the class of x.
+
+    Computed for every k in `ks` with one top-k search. X_hat and Y_t may live on
+    the CPU; the search runs on `device` (default: the device of Y_t).
+    """
+    device = torch.device(device) if device is not None else Y_t.device
+    ks = sorted(set(int(k) for k in ks))
+    k_max = min(max(ks), Y_t.shape[0])
+    Y_d = Y_t.to(device, dtype=torch.float32)
+    y_sq = (Y_d * Y_d).sum(dim=1)
+    class_Y_d = torch.as_tensor(class_Y, device=device)
+    class_X_d = torch.as_tensor(class_X, device=device)
+    hits = {k: 0 for k in ks}
+    for s in range(0, X_hat.shape[0], chunk):
+        xb = X_hat[s:s + chunk].to(device, dtype=torch.float32)
+        d2 = (xb * xb).sum(dim=1, keepdim=True) - 2.0 * xb @ Y_d.T + y_sq
+        nn = d2.topk(k_max, dim=1, largest=False).indices          # (b, k_max)
+        same = class_Y_d[nn] == class_X_d[s:s + chunk, None]
+        for k in ks:
+            hits[k] += int(same[:, :k].any(dim=1).sum())
+    return {k: hits[k] / X_hat.shape[0] for k in ks}
+
+
+def evaluate_alignment(X_t, X_hat, Y_t, class_X, class_Y, ks=(1, 5), device=None,
+                       chunk=2048):
+    """Cost and class accuracy of an alignment x -> T(x), as reported in Table 3.
+
+    Every method calls this with its transported points X_hat = T(X):
+      cost             mean Euclidean displacement  E ||x - T(x)||
+      knn_acc_top{k}   fraction of T(x) with at least one of its k nearest target
+                       images in the class of x
+      knn_chance_top{k} chance level of that accuracy, k / (number of classes)
+    """
+    device = torch.device(device) if device is not None else Y_t.device
+    total = 0.0
+    for s in range(0, X_t.shape[0], chunk):
+        xb = X_t[s:s + chunk].to(device, dtype=torch.float32)
+        tb = X_hat[s:s + chunk].to(device, dtype=torch.float32)
+        total += float(torch.norm(xb - tb, dim=1).sum())
+    acc = knn_class_accuracy(X_hat, Y_t, class_X, class_Y, ks=ks, device=device,
+                             chunk=chunk)
+    n_classes = len(np.unique(class_Y))
+    out = {"cost": total / X_t.shape[0]}
+    for k, v in acc.items():
+        out[f"knn_acc_top{k}"] = v
+        out[f"knn_chance_top{k}"] = min(1.0, k / n_classes)
+    return out
+
+
+def print_alignment(ev):
+    """Print the output of evaluate_alignment."""
+    print("-- alignment (Table 3 metrics)")
+    print(f"  cost  mean ||x - T(x)||             : {ev['cost']:.4f}")
+    for key in sorted(k for k in ev if k.startswith("knn_acc_top")):
+        k = key[len("knn_acc_top"):]
+        print(f"  kNN class accuracy, k = {k:<3}        : {100 * ev[key]:.2f}%  "
+              f"(chance {100 * ev[f'knn_chance_top{k}']:.2f}%)")
+
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
@@ -563,10 +666,10 @@ def main():
                         choices=["sinkhorn", "emd", "cvx", "gmmot", "omt"],
                         help="OT solver: sample-level entropic (sinkhorn) / exact "
                              "(emd) / conic programme (cvx), GMM-OT (gmmot), or the "
-                             "entropic-Gaussian OMT of omt/solver.py (omt)")
+                             "entropic-Gaussian OMT of omt_src/solver.py (omt)")
     parser.add_argument("--omt-solver", default="sinkhorn",
                         choices=["sinkhorn", "cvx"],
-                        help="weight solver for --method omt (mirrors omt/solver.py)")
+                        help="weight solver for --method omt (mirrors omt_src/solver.py)")
     parser.add_argument("--eps-gmm", type=float, default=0.01,
                         help="entropic-Gaussian regularisation for the OMT component "
                              "cost (vectorized_eogt_dist eps_gmm_mat)")
@@ -595,6 +698,7 @@ def main():
     parser.add_argument("--emb", default=EMB_PATH)
     parser.add_argument("--device", default=None, help="e.g. cuda:0 or cpu")
     parser.add_argument("--out", default=None, help="path for the JSON report")
+    add_split_eval_args(parser)
     args = parser.parse_args()
 
     device = torch.device(args.device) if args.device else torch.device(
@@ -602,13 +706,14 @@ def main():
     print(f"On device: {device}", flush=True)
     torch.manual_seed(args.seed)
 
-    # 1-2. Embeddings, class-stratified random split into source / target.
+    # 1-2. Embeddings, random (stratified or plain) split into source / target.
     X, class_X, Y, class_Y = load_source_target(args.emb, args.n_pairs, args.seed,
                                                 per_class=args.per_class,
-                                                n_classes_subset=args.n_classes)
+                                                n_classes_subset=args.n_classes,
+                                                split=args.split)
     n_side = X.shape[0]
     n_classes = len(np.unique(class_X))
-    per_class = n_side // n_classes
+    per_class = n_side // n_classes if args.split == "stratified" else None
     X_t = torch.as_tensor(X, device=device)
     Y_t = torch.as_tensor(Y, device=device)
 
@@ -627,7 +732,7 @@ def main():
         soft_class_acc = plan_weighted_class_accuracy(P, class_X, class_Y)
         del C
     elif args.method == "omt":
-        tag = f"n{n_side}_c{n_classes}_K{args.n_components}"
+        tag = mixture_tag(n_side, n_classes, args.n_components, args.split)
         gmm_s_path = args.gmm_s or os.path.join(MODEL_DIR, f"gmm_s_{tag}.pkl")
         gmm_t_path = args.gmm_t or os.path.join(MODEL_DIR, f"gmm_t_{tag}.pkl")
         X_hat, ot_info = solve_omt(X_t, gmm_s_path, gmm_t_path, args.eps_gmm,
@@ -643,6 +748,9 @@ def main():
         hard_match, soft_class_acc = None, None
 
     torch.cuda.empty_cache() if device.type == "cuda" else None
+
+    # Cost and kNN class accuracy (Table 3), the same for every method.
+    ev = evaluate_alignment(X_t, X_hat, Y_t, class_X, class_Y, ks=args.knn_k)
 
     # Displacement of the map and the closest actual target image for each T(x).
     displacement = float(torch.norm(X_t - X_hat, dim=1).mean())
@@ -667,10 +775,13 @@ def main():
         "method": args.method,
         "n_per_side": int(n_side),
         "n_classes": int(n_classes),
-        "per_class_per_side": int(per_class),
+        "split": args.split,
+        "per_class_per_side": per_class,
         "dim": int(X.shape[1]),
         "reg": args.reg,
         "seed": args.seed,
+        # ── alignment: cost + kNN class accuracy (Table 3) ──
+        **ev,
         # ── transport cost ──
         "transport_cost_plan": transport_cost,                # <P, C>, sample-level only
         "mean_displacement_L2": displacement,                 # ||x - T(x)||
@@ -696,8 +807,9 @@ def main():
 
     print("\n" + "=" * 68)
     print(f"OT alignment of ImageNet embeddings  |  method={args.method}  "
-          f"n={n_side} per side ({per_class}/class x {n_classes} classes)")
+          f"n={n_side} per side, {n_classes} classes, split={args.split}")
     print("=" * 68)
+    print_alignment(ev)
     print("-- transport cost")
     if transport_cost is not None:
         print(f"  <P, C> (squared Euclidean)          : {transport_cost:.4f}")
@@ -722,13 +834,14 @@ def main():
           f"{metrics['n_distinct_targets_matched']} / {n_side}")
     print("=" * 68 + "\n")
 
+    sfx = "_random" if args.split == "random" else ""
     if args.method == "omt":
         default_out = os.path.join(
             OUT_DIR, f"imagenet_omt_{args.omt_solver}_n{n_side}_c{n_classes}"
-                     f"_K{args.n_components}.json")
+                     f"_K{args.n_components}{sfx}.json")
     else:
         default_out = os.path.join(
-            OUT_DIR, f"imagenet_omt_{args.method}_n{n_side}_c{n_classes}.json")
+            OUT_DIR, f"imagenet_omt_{args.method}_n{n_side}_c{n_classes}{sfx}.json")
     out_path = args.out or default_out
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
