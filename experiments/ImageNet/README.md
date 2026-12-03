@@ -40,7 +40,6 @@ Every method computes both metrics with the same function, `evaluate_alignment()
 | `imagent.sh` | SLURM job (1×A100, 64 GB) that runs `embedding.py` on the train split |
 | `fit_gmm.py` | Fits the diagonal source and target mixtures (faiss k-means) and saves `gmm_{s,t}_[random_]n<n>_c<classes>_K<K>.pkl` |
 | `omt.py` | Main driver. `--method omt` runs OMT on the saved mixtures. It also provides the sample-level baselines (`sinkhorn`, `emd`, `cvx`), the shared data split (`load_source_target`) and the shared evaluation (`evaluate_alignment`) |
-| `gmmot.py` | GMM-OT baseline: k-means + EM mixtures with a Bures-$W_2$ (non-entropic) component cost |
 | `minibatch.py` | Mini-batch OT baseline (Sinkhorn or EMD per batch, barycentric map within each batch) |
 | `frlc.py` | FRLC low-rank OT baseline (rank $r$, barycentric map) |
 | `hiref.py` | HiRef baseline (hierarchical refinement; returns one-to-one Monge pairs) |
@@ -95,7 +94,6 @@ python omt.py     --split random --n-pairs 640500 --n-components 1000 \
 python minibatch.py --split random --n-pairs 640500 --batch-size 1024 --method sinkhorn
 python frlc.py      --split random --n-pairs 640500 --rank 1000
 python hiref.py     --split random --n-pairs 640500
-python gmmot.py     --split random --n-pairs 640500 --n-components 1000
 ```
 
 For the class-stratified split, replace `--split random --n-pairs 640500` with `--per-class 366`. To test on a smaller problem, pass a smaller `--n-pairs` / `--per-class` or `--n-classes` (for example `--n-classes 100 --per-class 50`). Always run `fit_gmm.py` with the same split arguments as `omt.py --method omt`, so that it finds the matching mixture files.
