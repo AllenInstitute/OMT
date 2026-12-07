@@ -8,7 +8,9 @@
 # (https://github.com/iamalexkorotin/Wasserstein2Benchmark), laid out as
 #   <benchmarks_dir>/Mix3toMix10/{dim}_v1.pt, {dim}_v2.pt
 #   <benchmarks_dir>/CelebA64/Final_G.pt, {Early,Mid,Late}_v{1,2}.pt
-benchmarks_dir = "benchmarks"
+# Default: the Wasserstein2Benchmark git submodule in this folder
+# (git submodule update --init experiments/W2benchmark/Wasserstein2Benchmark).
+benchmarks_dir = "Wasserstein2Benchmark/benchmarks"
 
 # Per-run metrics and fitted models: <results_dir>/<method>/<experiment-name>/
 results_dir = "results"

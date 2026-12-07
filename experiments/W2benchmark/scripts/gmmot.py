@@ -28,8 +28,8 @@ import src.map_benchmark as mbm
 from src.metrics import metrics_to_dict, omt_score_fitted_maps, score_fitted_fwdmaps, compute_cost, compute_BW_metrics, L2_UVP_cost, compute_w2_divergence
 
 
-from omt.functions import sample_gmm_kdim, points_transport, compute_mmd, transport_cost
-from omt.solver import omt
+from omtlib.compat.w2benchmark import sample_gmm_kdim, points_transport, compute_mmd, transport_cost  # unified OMT package (src/omtlib)
+from omtlib.compat.w2benchmark import omt
 
 @jax.jit
 def sinkhorn_loss(

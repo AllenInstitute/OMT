@@ -23,14 +23,16 @@ The reported quantity is the relative increase in MSE ($\Delta\mathrm{MSE}$, %) 
 W2benchmark/
 ├── src/        # Benchmark code from Korotin et al. [1]: map_benchmark (Mix3ToMix10Benchmark), ICNNs,
 │               #   samplers, L2-UVP / cosine metrics, plotting
-├── omt/        # Earlier OMT solver version imported by the baseline scripts (omt.solver, omt.functions[_])
+├── omt/        # Original OMT copy (reference); OMT scripts now use omtlib.compat.w2benchmark,
+│               #   enot*/ernot/w2ot still use omt.functions_ (data sampling / MMD only)
 ├── omtnew/     # Snapshot of the OMT library (general_solver, exp_functions, ...) used for the W2 runs
+├── Wasserstein2Benchmark/  # git submodule: Korotin et al. benchmark repo with the pretrained potentials
 └── scripts/    # Run scripts, one per method
 ```
 
 | Script | Method | Paper setting |
 |---|---|---|
-| [`omt/src/omt_exp_w2.py`](../../omt/src/omt_exp_w2.py) (in the library) | **OMT** | $\varepsilon_1 = \varepsilon_2 = 0.01$, CVX solver, exponential components, diagonal scales |
+| `scripts/omt_exp.py` (uses `omtlib`; original: [`omt/src/omt_exp_w2.py`](../../omt/src/omt_exp_w2.py)) | **OMT** | $\varepsilon_1 = \varepsilon_2 = 0.01$, CVX solver, exponential components, diagonal scales |
 | `scripts/gmm-omt.py` | OMT vs. GMM-OT under input perturbation | App. D.4, Fig. 11 |
 | `scripts/gmmot.py` | GMM-OT | $(K_0, K_1) = (3, 15)$, unregularized $W_2$ coupling |
 | `scripts/progot.py` | PROGOT (OTT-JAX) | exponential $\alpha$-schedule, tuned $\varepsilon$-schedule |
@@ -44,14 +46,22 @@ Each run writes `metrics.npy` (MMD, L2, L2-UVP, cosine similarity, Sinkhorn dive
 
 ## Running
 
-1. **Get the benchmark potentials.** Download the pretrained Mix3toMix10 checkpoints from [Wasserstein2Benchmark](https://github.com/iamalexkorotin/Wasserstein2Benchmark) and place them under `benchmarks_dir` from [`config.toml`](config.toml) (default `benchmarks/` in this folder) as `Mix3toMix10/{dim}_v1.pt` and `{dim}_v2.pt`. To use another location, set `benchmarks_dir` in a `config.local.toml` next to it (gitignored).
-2. **Install dependencies:** `numpy scipy scikit-learn pandas pot cvxpy joblib torch jax ott-jax optax flax wandb`. A CUDA GPU is required (`GPU_DEVICE = 0`).
+1. **Get the benchmark potentials.** They come with the [Wasserstein2Benchmark](https://github.com/iamalexkorotin/Wasserstein2Benchmark) repository, included here as a git submodule (`Wasserstein2Benchmark/`, pretrained `benchmarks/Mix3toMix10/{dim}_v1.pt`, `{dim}_v2.pt` and `CelebA64/`):
+
+   ```bash
+   git clone --recurse-submodules https://github.com/AllenInstitute/OMT.git
+   # or, in an existing clone:
+   git submodule update --init experiments/W2benchmark/Wasserstein2Benchmark
+   ```
+
+   `benchmarks_dir` in [`config.toml`](config.toml) points to `Wasserstein2Benchmark/benchmarks`. To use another copy, set `benchmarks_dir` in a `config.local.toml` next to it (gitignored).
+2. **Install dependencies:** `pip install -e ../..` (omtlib) and `"scipy<1.16" pandas torch jax ott-jax optax flax wandb`. A CUDA GPU is required (`GPU_DEVICE = 0`).
 3. **Run from this folder**, with it on the path:
 
 ```bash
 cd experiments/W2benchmark
 PYTHONPATH=. python scripts/gmmot.py          # baselines: same pattern for the other scripts/*.py
-PYTHONPATH=. python ../../omt/src/omt_exp_w2.py # OMT
+PYTHONPATH=. python scripts/omt_exp.py         # OMT (add --device cuda for the GPU path)
 ```
 
 Dimensions, sample sizes, number of components, regularization, and repetitions are set as constants at the top of each script.

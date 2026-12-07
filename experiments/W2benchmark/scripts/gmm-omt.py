@@ -26,8 +26,8 @@ import src.map_benchmark as mbm
 from src.metrics import metrics_to_dict, omt_score_fitted_maps, score_fitted_fwdmaps, compute_cost, compute_BW_metrics, L2_UVP_cost, compute_w2_divergence
 import matplotlib.pyplot as plt
 
-from omt.functions import sample_gmm_kdim, points_transport, compute_mmd, transport_cost, vectorized_eogt_dist
-from omt.solver import omt, shallow_gmm, ot_w2, ot_sinkh
+from omtlib.compat.w2benchmark import sample_gmm_kdim, points_transport, compute_mmd, transport_cost, vectorized_eogt_dist  # unified OMT package (src/omtlib)
+from omtlib.compat.w2benchmark import omt, shallow_gmm, ot_w2, ot_sinkh
 
 
 

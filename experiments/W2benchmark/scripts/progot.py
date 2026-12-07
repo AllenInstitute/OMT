@@ -25,8 +25,8 @@ from src.plotters import plot_benchmark_emb, plot_W2, plot_benchmark_metrics
 import src.map_benchmark as mbm
 from src.metrics import score_fitted_fwdmaps, compute_cost, compute_BW_metrics, L2_UVP_cost
 
-from omt.functions import sample_gmm_kdim, compute_mmd
-from omt.solver import omt
+from omtlib.compat.w2benchmark import sample_gmm_kdim, compute_mmd  # unified OMT package (src/omtlib)
+from omtlib.compat.w2benchmark import omt
 
 
 def run_progot(x: jnp.ndarray, y: jnp.ndarray, cost_fn: costs.TICost, **kwargs: Any) -> progot.ProgOTOutput:

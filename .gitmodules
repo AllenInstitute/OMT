@@ -1,0 +1,3 @@
+[submodule "experiments/W2benchmark/Wasserstein2Benchmark"]
+	path = experiments/W2benchmark/Wasserstein2Benchmark
+	url = git@github.com:iamalexkorotin/Wasserstein2Benchmark.git
