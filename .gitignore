@@ -9,6 +9,7 @@
 /coverage/
 /e2e/test-output/
 /data/
+/tests/
 /model/
 /.angular/
 .angular/
@@ -41,6 +42,5 @@ __pycache__
 *.yml
 .DS_Store
 *.out
-*.toml
 config.local.toml
 .claude
