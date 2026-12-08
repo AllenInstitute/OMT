@@ -101,25 +101,7 @@ Check the install:
 python -c "import omtlib; print(omtlib.__file__, omtlib.gpu_available())"
 ```
 
-### 4. Extra dependencies per experiment
-
-`omtlib` covers the OMT solver. Each experiment needs a few more packages for data loading, baselines, and plotting:
-
-| Experiment | Extra packages | Hardware |
-|---|---|---|
-| `synthetic/` | `jupyter pandas seaborn` | CPU |
-| `W2benchmark/` | `torch pandas jax ott-jax optax flax wandb "scipy<1.16"` (the benchmark code calls `sqrtm(..., disp=False)`, removed in SciPy 1.16) | CUDA GPU |
-| `MERFISH/` | `torch pandas boto3 jupyter` (`boto3` only if the CSVs are read from S3) | GPU recommended |
-| `ImageNet/` | `torch torchvision pillow anndata h5py fsspec faiss-cpu` (or `faiss-gpu`; `s3fs` for `s3://` image paths) | GPU recommended |
-
-For example, everything at once:
-
-```bash
-pip install jupyter pandas seaborn torch torchvision pillow anndata h5py fsspec faiss-cpu boto3 \
-            jax ott-jax optax flax wandb "scipy<1.16"
-```
-
-### 5. Configure paths (`config.toml` / `config.local.toml`)
+### 4. Configure paths (`config.toml` / `config.local.toml`)
 
 Every experiment folder has a `config.toml` (committed, with portable defaults) and a `config.py` that loads it. Put **machine-specific paths** (data, model weights, output folders, S3 profiles) in a `config.local.toml` next to it. That file is gitignored and overrides `config.toml` key by key. Relative paths resolve against the experiment folder, not the current directory.
 
