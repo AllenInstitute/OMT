@@ -242,36 +242,9 @@ Code for these experiments will be added.
 
 ---
 
-## Highlights from the paper
+## License
 
-**sci-Plex (Table 1).** Sinkhorn divergence $D_\varepsilon$ ↓, $d_{\mathrm{PCA}} = 16$, mean over 5 seeds.
-
-| Method | Belinostat | Dacinostat | Givinostat | Quisinostat | Hesperadin |
-|---|---|---|---|---|---|
-| EOT | 17.4 | 18.4 | 17.5 | 17.6 | 17.5 |
-| HiRef | 19.9 | 24.0 | 19.2 | 22.8 | 17.3 |
-| PROGOT | 8.4 | 8.8 | 8.8 | 9.5 | 8.1 |
-| GMM-OT (3, 5) | 8.0 | 8.9 | 8.9 | 8.8 | 8.1 |
-| **OMT (3, 5)** | **7.9** | **8.1** | **8.7** | **8.7** | **8.0** |
-
-**MERFISH (Table 2).** Cosine similarity ↑ of imputed marker-gene expression, and spatial Euclidean cost ↓. The map is fit on cell spatial coordinates only.
-
-| Method | Slc17a7 | Grm4 | Olig1 | Gad1 | Peg10 | Cost |
-|---|---|---|---|---|---|---|
-| HiRef | 0.81 | 0.80 | 0.75 | 0.49 | 0.60 | 330.33 |
-| GMM-OT (1000, 1000) | 0.89 | 0.90 | 0.90 | 0.73 | 0.73 | 107.20 |
-| **OMT (1000, 1000)** | **0.90** | **0.93** | **0.90** | **0.78** | **0.75** | **101.69** |
-
-**ImageNet alignment (Table 3).** Alignment cost ↓ and class-preserving kNN accuracy ↑.
-
-| Method | Cost | top-1 / top-5 (%) |
-|---|---|---|
-| Mini-batch OT ($B = 1024$) | 19.58 | 39.63 / 77.38 |
-| FRLC ($r = 1000$) | 24.12 | 8.45 / 31.50 |
-| HiRef | 18.97 | 40.09 / 61.39 |
-| **OMT (1000)** | **14.30** | **84.45 / 98.59** |
-
-On the W2 benchmark (Fig. 2, 9), OMT degrades least under both Gaussian and dropout noise in the source data. Its advantage is largest under non-Gaussian (dropout) perturbations.
+This project is released under the [MIT License](https://opensource.org/licenses/MIT).
 
 ---
 
