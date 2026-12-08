@@ -54,24 +54,13 @@ T_{\mathrm{omt}}(x) = \sum_{i,j} \tilde{\omega}_{ij}(x) \, T_{ij}(x), \qquad \ti
 
 Each folder under `experiments/` is self-contained: scripts or notebooks, a `config.toml` with its paths, and (for W2 benchmark and ImageNet) a README with the details. See [Running the experiments](#running-the-experiments) for the commands.
 
-| Experiment | Paper section | Data | Baselines | Main outputs | Paper settings | Status |
-|---|---|---|---|---|---|---|
-| [`synthetic/`](experiments/synthetic) | §5, App. C | 2D/3D shapes (circles, star, cube, cross, rings, half-moon, …) | — | Fig. 1, 6, 7 | Gaussian ($K_G$ up to 100) vs. Laplace ($K_{\mathrm{Exp}}$) components | `5_circles.ipynb`, `12_star.ipynb`, `8_cube.ipynb`, `simulations.ipynb` |
-| [`W2benchmark/`](experiments/W2benchmark) | §5, App. D | Wasserstein-2 benchmark [Korotin et al.], $d \in \lbrace 2, 16, 64, 128, 256 \rbrace$, $n$ = 10k–50k, 10k test samples | W2-OT, ExNOT, ENOT, PROGOT, GMM-OT | Fig. 2, 8–12 (noise robustness, runtime, OMT vs. GMM-OT, component ablation) | $p = q = 2$: $(K_0, K_1) = (3, 15)$; $p = q = 1$: $(10, 30)$; 10 seeds | run scripts for OMT and all baselines (see folder README) |
-| sci-Plex | §5, App. E.4 | sci-Plex3: A549/K562/MCF7, 5 drugs, 24 h (77,920 cells, 34,636 genes) → PCA | EOT, HiRef, PROGOT, GMM-OT | Table 1, Fig. 13, Tables 4–5 | $(K_0, K_1) = (3, 5)$, $\varepsilon_1 = \varepsilon_2 = 0.01$, $d_{\mathrm{PCA}} = 16$, 5 seeds | *to be added* |
-| [`MERFISH/`](experiments/MERFISH) | §5, App. E.3/E.5 | Vizgen MERFISH Mouse Brain Receptor Map, 2 slices (85,958 / 84,172 cells), spatial $(x, y)$ only | HiRef, GMM-OT | Table 2, Fig. 4, 14, 15, Table 6 | $(K_0, K_1) = (1000, 1000)$ Gaussian components | `fit_components.py`, `aligment_task.ipynb` |
-| MNIST / CIFAR-10 | §5, App. F.1 | MNIST (conv. dual-decoder VAE, $d_z = 10$) and CIFAR-10 (DoubleResNet, $d_z = 32$) | WGAN, WGAN-GP (FID) | Fig. 5, 20, Table 7 | $K = 10$ per side, $\varepsilon = 0.01$, 10 seeds | *to be added* |
-| [`ImageNet/`](experiments/ImageNet) | §5, App. F.2 | ImageNet ILSVRC, 2048-d ResNet-50 embeddings, $2 \times 640{,}500$ images | Mini-batch OT, FRLC, HiRef | Table 3 | 1000 components per side, diagonal covariance | `embedding.py`, `fit_gmm.py`, `omt.py`, baselines (see folder README) |
-
-> The mouse brain development (visual cortex, E11.5–P28, 32,998 cells) and ageing (adult vs. aged oligodendrocyte lineage, 253,468 cells) analyses in Fig. 3, 16–19 and App. E.6 will be added later. OMT is trained on 10-d VAE embeddings with 5–25 components, roughly twice the number of known cell types at each timepoint.
 
 ### Data sources (App. E.1)
 
 - **sci-Plex3:** NCBI GEO [GSE139944](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE139944)
 - **MERFISH Mouse Brain Receptor Map:** [Vizgen](https://info.vizgen.com/mouse-brain-map)
-- **Mouse visual cortex development (10x scRNA-seq):** NeMO, [dat-0oyried](https://assets.nemoarchive.org/dat-0oyried)
-- **Mouse ageing (10x scRNA-seq):** NeMO, [dat-61kfys3](https://assets.nemoarchive.org/dat-61kfys3)
-- **W2 benchmark, MNIST, CIFAR-10, ImageNet:** public benchmarks; see the [W2 benchmark](experiments/W2benchmark/README.md) and [ImageNet](experiments/ImageNet/README.md) READMEs.
+- **W2 benchmark:** [Wasserstein2Benchmark](https://github.com/iamalexkorotin/Wasserstein2Benchmark) (included as a git submodule)
+- **ImageNet:** ILSVRC, from [image-net.org](https://www.image-net.org/)
 
 Large data files (`*.h5ad`, `*.pkl`) are not part of the repository. Download them from the sources above, or regenerate them with the experiment scripts.
 
