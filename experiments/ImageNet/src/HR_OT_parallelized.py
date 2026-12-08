@@ -1,6 +1,6 @@
-import FRLC
-from FRLC import FRLC_opt, FRLC_LR_opt
-import util
+import OMT.experiments.ImageNet.src.FRLC as FRLC
+from OMT.experiments.ImageNet.src.FRLC import FRLC_opt, FRLC_LR_opt
+import OMT.experiments.ImageNet.src.util as util
 import torch
 import matplotlib.pyplot as plt
 import torch.multiprocessing as mp

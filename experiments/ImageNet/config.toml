@@ -5,11 +5,12 @@
 # overrides this file key by key.
 
 [paths]
-# Directories added to sys.path: the OMT helpers (omt_src/functions.py) and the
-# HiRef / FRLC baselines (HiRef/src/HR_OT.py, FRLC.py, rank_annealing.py).
+# Directories added to sys.path: the HiRef / FRLC baselines (src/HR_OT.py,
+# FRLC.py, rank_annealing.py). OMT itself comes from the installed omtlib
+# package (`pip install -e .` at the repository root); omt_src/ is the original
+# copy, kept for reference.
 code_dirs = [
-    "omt_src",
-    "HiRef/src",
+    "src",
 ]
 
 # Raw ImageNet images, read only by embedding.py: the ILSVRC CLS-LOC directory

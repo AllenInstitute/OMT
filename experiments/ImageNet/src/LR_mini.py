@@ -1,7 +1,7 @@
 
 import torch
-import util
-import objective_grad as gd
+import OMT.experiments.ImageNet.src.util as util
+import OMT.experiments.ImageNet.src.objective_grad as gd
 import matplotlib.pyplot as plt
 import time
 

@@ -360,7 +360,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
     no GMM fitting in this script.
 
     Cost.  The component cost is the entropic-Gaussian distance
-    `omt.functions.vectorized_eogt_dist(mu_s, mu_t, Sigma_s, Sigma_t, eps_gmm_mat)`.
+    `omtlib.functions.vectorized_eogt_dist(mu_s, mu_t, Sigma_s, Sigma_t, eps_gmm_mat)`.
     That routine forms `Sigma_s @ Sigma_t` and eigendecomposes it for every
     component pair -- with full d x d covariances at d=2048, K=1000 the pairwise
     tensor alone is ~268 TB, so it cannot run.  Our covariances are *diagonal*
@@ -369,7 +369,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
     eig(AB) -> elementwise A*B, trace -> sum over the diagonal, every other term
     identical.  We therefore call that diagonal specialization -- same closed
     form, same numbers, tractable memory -- with the (K_s, K_t) `eps_gmm_mat`
-    built exactly as omt_src/solver.py does.
+    built exactly as omtlib.solver.gmmomt_vectorized (and omt_src/solver.py) does.
 
     Weight coupling.  omt_w solves the same programme as gmmomt_vectorized:
       cvx      : min <C, w> + eps_w * KL(w || a b^T)   (cvxpy/SCS)
@@ -381,7 +381,7 @@ def solve_omt(X_t, gmm_s_path, gmm_t_path, eps_gmm, method, eps_w,
     (points_transport instead *samples* i and j; argmax concentrates mass on the
     dominant target and scores higher on label preservation.)
     """
-    from functions import compute_distance_diagonal   # omt_src/functions.py
+    from omtlib.functions import compute_distance_diagonal   # unified OMT package (src/omtlib)
 
     def load_gmm(path):
         if not isinstance(path, (str, os.PathLike)):     # already a fitted mixture
@@ -505,7 +505,7 @@ def solve_gmm_ot(X_t, gmm_path, reg, max_iter, stop_thr):
     the target component j carrying most of the coupling mass of row i, and the
     point is pushed forward by the diagonal Gaussian transport map between them.
     """
-    from functions import compute_distance_diagonal  # omt_src/functions.py
+    from omtlib.functions import compute_distance_diagonal  # unified OMT package (src/omtlib)
 
     print(f"Loading GMMs from {gmm_path} (large file, may take a while) ...", flush=True)
     t0 = time.time()

@@ -1,8 +1,8 @@
 # Solver imports
-import FRLC
-from FRLC import FRLC_opt, FRLC_LR_opt
-from LR_mini import LROT_opt, LROT_LR_opt
-import util
+import OMT.experiments.ImageNet.src.FRLC as FRLC
+from OMT.experiments.ImageNet.src.FRLC import FRLC_opt, FRLC_LR_opt
+from OMT.experiments.ImageNet.src.LR_mini import LROT_opt, LROT_LR_opt
+import OMT.experiments.ImageNet.src.util as util
 # Other misc imports
 import torch
 import matplotlib.pyplot as plt

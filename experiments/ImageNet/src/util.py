@@ -1,5 +1,5 @@
 import torch
-import util
+import OMT.experiments.ImageNet.src.util as util
 from sklearn.cluster import KMeans
 import random
 from torch.distributions.multivariate_normal import MultivariateNormal

@@ -43,9 +43,9 @@ Every method computes both metrics with the same function, `evaluate_alignment()
 | `minibatch.py` | Mini-batch OT baseline (Sinkhorn or EMD per batch, barycentric map within each batch) |
 | `frlc.py` | FRLC low-rank OT baseline (rank $r$, barycentric map) |
 | `hiref.py` | HiRef baseline (hierarchical refinement; returns one-to-one Monge pairs) |
-| `ImageNet.ipynb` | Step-by-step walkthrough of OMT on the paper's split; it uses the same functions as `fit_gmm.py` and `omt.py` |
-| `omt_src/` | The OMT helpers used by these scripts (`functions.py`, `solver.py`, `utils.py`, `vis_tools.py`) |
-| `HiRef/src/` | Source code of [HiRef](https://github.com/raphael-group/HiRef), used by `frlc.py` and `hiref.py` |
+| `omt.ipynb` | Step-by-step walkthrough of OMT on the paper's split; it uses the same functions as `fit_gmm.py` and `omt.py` |
+| `omt_src/` | Original copy of the OMT helpers, kept for reference. The scripts use the installed `omtlib` package (`pip install -e .` at the repository root) |
+| `src/` | Source code of [HiRef](https://github.com/raphael-group/HiRef), used by `frlc.py` and `hiref.py` |
 | `config.py`, `config.toml` | Data, model and code paths (see below) |
 
 All scripts share `load_source_target` from `omt.py`, which builds one of two splits:
