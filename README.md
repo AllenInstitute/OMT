@@ -50,62 +50,20 @@ T_{\mathrm{omt}}(x) = \sum_{i,j} \tilde{\omega}_{ij}(x) \, T_{ij}(x), \qquad \ti
 
 ---
 
-## Repository structure
+## Experiments
 
-```
-OMT/
-├── README.md
-├── pyproject.toml              # `pip install -e .` -> omtlib
-├── src/omtlib/                 # Unified OMT package used by all experiments (CPU + GPU)
-├── tests/                      # Short validation tests (pytest) and manuscript_checks.py
-├── figures/                    # README figures (method diagram)
-├── omt/                        # Original OMT library (reference copy)
-│   ├── src/
-│   │   ├── general_solver.py   # Main entry point: omt(), mm_ot(), mixture fitting, point transport
-│   │   ├── exp_functions.py    # Asymmetric exponential (p,q ∈ {1,2}) components: EM fitting,
-│   │   │                       #   closed-form W2 costs, CDF/quantile maps, points_transport()
-│   │   ├── exp_functions_gpu.py# GPU (PyTorch) versions of the exponential-family routines
-│   │   ├── omt_mix.py          # Mixture-model classes (DoubleExponential, ...)
-│   │   ├── functions.py        # Gaussian/Bures-Wasserstein utilities, entropy, MMD, transport cost
-│   │   ├── utils.py            # Synthetic data generators (GMMs, shapes, SPD matrices)
-│   │   ├── fid.py              # FID evaluation for image experiments
-│   │   └── omt_exp_w2.py       # Driver for the Wasserstein-2 benchmark
-│   └── examples/
-│       └── distributions.py    # Toy source/target distributions for quick demos
-│
-└── experiments/                # Scripts and notebooks that reproduce the paper
-    ├── Synthetic/              # §5 "Impact of mixture parameterization" (Fig. 1, 6, 7)
-    ├── W2benchmark/            # §5 "Stability under noise" on the W2 benchmark (App. D, Fig. 2, 8–12)
-    ├── sci-Plex/               # §5 single-cell drug perturbation, human scRNA-seq (Table 1, Fig. 13)
-    ├── MERFISH/                # §5 spatial alignment of mouse brain slices (Table 2, Fig. 4, 14, 15)
-    ├── MNIST/                  # §5 / App. F.1 unpaired image-to-image translation, MNIST & CIFAR-10 (Fig. 5, 20, Table 7)
-    └── ImageNet/               # §5 / App. F.2 high-dimensional alignment (Table 3)
-```
+Each folder under `experiments/` is self-contained: scripts or notebooks, a `config.toml` with its paths, and (for W2 benchmark and ImageNet) a README with the details. See [Running the experiments](#running-the-experiments) for the commands.
 
-### `omt/` — original library (reference copy; `omtlib` is the unified version)
-
-| Module | Role |
-|---|---|
-| `general_solver.py` | `omt(data_source, data_target, ...)` fits source/target mixtures and solves the OMT problem. Also contains `mm_ot` (solver on pre-fitted mixtures), `gmm_fitting`, `sample_mm`, baseline `ot_w2` / `ot_sinkh`, and `points_transport_mm`. |
-| `exp_functions.py` | Factorized asymmetric exponential components (Eq. 12): `em_mixture`, `exp_fitting`, `vectorized_W2_cost_matrix`, and `points_transport` (the barycentric map in Eq. 9 and Eq. 13). |
-| `exp_functions_gpu.py` | Torch/CUDA counterparts for large datasets. |
-| `functions.py`, `utils.py` | Shared math utilities and synthetic data generation. |
-| `fid.py` | FID metric for image tasks. |
-
-### `experiments/` — reproducing the paper
-
-Each subfolder is self-contained. **Planned contents:** a short `README.md` (data source, preprocessing, and how to run), the scripts or notebooks, and a `configs/` or parameter block holding the settings used in the paper.
-
-| Folder | Paper section | Data | Baselines | Main outputs | Paper settings | Status |
+| Experiment | Paper section | Data | Baselines | Main outputs | Paper settings | Status |
 |---|---|---|---|---|---|---|
-| `Synthetic/` | §5, App. C | 2D/3D shapes (circles, star, cube, cross, rings, half-moon, …) | — | Fig. 1, 6, 7 | Gaussian ($K_G$ up to 100) vs. Laplace ($K_{\mathrm{Exp}}$) components | `5_circles.ipynb`, `12_star.ipynb`, `8_cube.ipynb`, `simulations.ipynb` |
+| [`synthetic/`](experiments/synthetic) | §5, App. C | 2D/3D shapes (circles, star, cube, cross, rings, half-moon, …) | — | Fig. 1, 6, 7 | Gaussian ($K_G$ up to 100) vs. Laplace ($K_{\mathrm{Exp}}$) components | `5_circles.ipynb`, `12_star.ipynb`, `8_cube.ipynb`, `simulations.ipynb` |
 | [`W2benchmark/`](experiments/W2benchmark) | §5, App. D | Wasserstein-2 benchmark [Korotin et al.], $d \in \lbrace 2, 16, 64, 128, 256 \rbrace$, $n$ = 10k–50k, 10k test samples | W2-OT, ExNOT, ENOT, PROGOT, GMM-OT | Fig. 2, 8–12 (noise robustness, runtime, OMT vs. GMM-OT, component ablation) | $p = q = 2$: $(K_0, K_1) = (3, 15)$; $p = q = 1$: $(10, 30)$; 10 seeds | run scripts for OMT and all baselines (see folder README) |
-| `sci-Plex/` | §5, App. E.4 | sci-Plex3: A549/K562/MCF7, 5 drugs, 24 h (77,920 cells, 34,636 genes) → PCA | EOT, HiRef, PROGOT, GMM-OT | Table 1, Fig. 13, Tables 4–5 | $(K_0, K_1) = (3, 5)$, $\varepsilon_1 = \varepsilon_2 = 0.01$, $d_{\mathrm{PCA}} = 16$, 5 seeds | *to be added* |
-| `MERFISH/` | §5, App. E.3/E.5 | Vizgen MERFISH Mouse Brain Receptor Map, 2 slices (85,958 / 84,172 cells), spatial $(x, y)$ only | HiRef, GMM-OT | Table 2, Fig. 4, 14, 15, Table 6 | $(K_0, K_1) = (1000, 1000)$ Gaussian components | `fit_components.py`, `aligment_task.ipynb` |
-| `MNIST/` | §5, App. F.1 | MNIST (conv. dual-decoder VAE, $d_z = 10$) and CIFAR-10 (DoubleResNet, $d_z = 32$) | WGAN, WGAN-GP (FID) | Fig. 5, 20, Table 7 | $K = 10$ per side, $\varepsilon = 0.01$, 10 seeds | *to be added* |
-| `ImageNet/` | §5, App. F.2 | ImageNet ILSVRC, 2048-d ResNet-50 embeddings, $2 \times 640{,}500$ images | Mini-batch OT, FRLC, HiRef | Table 3 | 1000 components per side, diagonal covariance | *to be added* |
+| sci-Plex | §5, App. E.4 | sci-Plex3: A549/K562/MCF7, 5 drugs, 24 h (77,920 cells, 34,636 genes) → PCA | EOT, HiRef, PROGOT, GMM-OT | Table 1, Fig. 13, Tables 4–5 | $(K_0, K_1) = (3, 5)$, $\varepsilon_1 = \varepsilon_2 = 0.01$, $d_{\mathrm{PCA}} = 16$, 5 seeds | *to be added* |
+| [`MERFISH/`](experiments/MERFISH) | §5, App. E.3/E.5 | Vizgen MERFISH Mouse Brain Receptor Map, 2 slices (85,958 / 84,172 cells), spatial $(x, y)$ only | HiRef, GMM-OT | Table 2, Fig. 4, 14, 15, Table 6 | $(K_0, K_1) = (1000, 1000)$ Gaussian components | `fit_components.py`, `aligment_task.ipynb` |
+| MNIST / CIFAR-10 | §5, App. F.1 | MNIST (conv. dual-decoder VAE, $d_z = 10$) and CIFAR-10 (DoubleResNet, $d_z = 32$) | WGAN, WGAN-GP (FID) | Fig. 5, 20, Table 7 | $K = 10$ per side, $\varepsilon = 0.01$, 10 seeds | *to be added* |
+| [`ImageNet/`](experiments/ImageNet) | §5, App. F.2 | ImageNet ILSVRC, 2048-d ResNet-50 embeddings, $2 \times 640{,}500$ images | Mini-batch OT, FRLC, HiRef | Table 3 | 1000 components per side, diagonal covariance | `embedding.py`, `fit_gmm.py`, `omt.py`, baselines (see folder README) |
 
-> The mouse brain development (visual cortex, E11.5–P28, 32,998 cells) and ageing (adult vs. aged oligodendrocyte lineage, 253,468 cells) analyses in Fig. 3, 16–19 and App. E.6 will go in a separate folder, e.g. `experiments/MouseBrain/`. OMT is trained on 10-d VAE embeddings with 5–25 components, roughly twice the number of known cell types at each timepoint.
+> The mouse brain development (visual cortex, E11.5–P28, 32,998 cells) and ageing (adult vs. aged oligodendrocyte lineage, 253,468 cells) analyses in Fig. 3, 16–19 and App. E.6 will be added later. OMT is trained on 10-d VAE embeddings with 5–25 components, roughly twice the number of known cell types at each timepoint.
 
 ### Data sources (App. E.1)
 
@@ -113,15 +71,15 @@ Each subfolder is self-contained. **Planned contents:** a short `README.md` (dat
 - **MERFISH Mouse Brain Receptor Map:** [Vizgen](https://info.vizgen.com/mouse-brain-map)
 - **Mouse visual cortex development (10x scRNA-seq):** NeMO, [dat-0oyried](https://assets.nemoarchive.org/dat-0oyried)
 - **Mouse ageing (10x scRNA-seq):** NeMO, [dat-61kfys3](https://assets.nemoarchive.org/dat-61kfys3)
-- **W2 benchmark, MNIST, CIFAR-10, ImageNet:** public benchmarks; see the respective experiment folders.
+- **W2 benchmark, MNIST, CIFAR-10, ImageNet:** public benchmarks; see the [W2 benchmark](experiments/W2benchmark/README.md) and [ImageNet](experiments/ImageNet/README.md) READMEs.
 
-Large data files (`*.h5ad`, `*.pkl`) are git-ignored. Each experiment README should explain how to download or regenerate its data.
+Large data files (`*.h5ad`, `*.pkl`) are not part of the repository. Download them from the sources above, or regenerate them with the experiment scripts.
 
 ---
 
 ## Environment setup
 
-All experiments use the same installed package, **`omtlib`** (`src/omtlib`). The per-experiment OMT copies (`omt/src`, `experiments/*/omt*`) are kept unchanged for reference only and are not needed to run anything.
+All experiments use the same installed package, **`omtlib`** (`src/omtlib`). The older OMT copies inside some experiment folders (`MERFISH/omt`, `ImageNet/omt_src`, `W2benchmark/omt`, `W2benchmark/omtnew`) are kept unchanged for reference only and are not needed to run the OMT solver.
 
 ### 1. Clone the repository
 
@@ -146,7 +104,6 @@ conda activate omt
 ```bash
 pip install -e .              # core: numpy, scipy, scikit-learn, matplotlib, POT, cvxpy, tqdm
 pip install -e ".[gpu]"       # + PyTorch, for device="cuda" (install the CUDA build of torch that matches your driver)
-pip install -e ".[test]"      # + pytest, for the validation tests
 ```
 
 Check the install:
@@ -161,7 +118,7 @@ python -c "import omtlib; print(omtlib.__file__, omtlib.gpu_available())"
 
 | Experiment | Extra packages | Hardware |
 |---|---|---|
-| `Synthetic/` | `jupyter pandas seaborn` | CPU |
+| `synthetic/` | `jupyter pandas seaborn` | CPU |
 | `W2benchmark/` | `torch pandas jax ott-jax optax flax wandb "scipy<1.16"` (the benchmark code calls `sqrtm(..., disp=False)`, removed in SciPy 1.16) | CUDA GPU |
 | `MERFISH/` | `torch pandas boto3 jupyter` (`boto3` only if the CSVs are read from S3) | GPU recommended |
 | `ImageNet/` | `torch torchvision pillow anndata h5py fsspec faiss-cpu` (or `faiss-gpu`; `s3fs` for `s3://` image paths) | GPU recommended |
@@ -225,7 +182,7 @@ Run each experiment **from its own folder**. Full-scale runs take hours and need
 No external data: the shapes are generated by `synthetic_data.py`.
 
 ```bash
-cd experiments/Synthetic
+cd experiments/synthetic
 jupyter lab    # open 5_circles.ipynb, 12_star.ipynb, 8_cube.ipynb, or simulations.ipynb
 ```
 
@@ -282,18 +239,6 @@ Quick check: `python embedding.py --split train --max-images 1000`, then use `--
 ### sci-Plex, MNIST / CIFAR-10, mouse brain
 
 Code for these experiments will be added.
-
----
-
-## Validation tests
-
-Short tests check that `omtlib` installs, runs every experiment's entry point on small synthetic stand-ins (no real datasets needed), and matches the original experiment copies and the closed-form results in the paper:
-
-```bash
-pip install -e ".[test]"
-pytest tests/                          # GPU tests are skipped if CUDA is not available
-python tests/manuscript_checks.py      # numerical checks vs. the manuscript (~2 min with a GPU; --skip-w2 to skip the W2 proxy)
-```
 
 ---
 
