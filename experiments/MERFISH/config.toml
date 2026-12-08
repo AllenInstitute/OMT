@@ -5,12 +5,12 @@
 # overrides this file.
 
 [paths]
-# Directories added to sys.path. They must provide the OMT helpers
-# (functions.py, solver.py, omt_vis_tools.py -- see ./omt) and HiRef
-# (FRLC.py, HR_OT.py, rank_annealing.py, util_merfish.py).
+# Directories added to sys.path. They must provide HiRef (FRLC.py, HR_OT.py,
+# rank_annealing.py, util_merfish.py). OMT itself comes from the installed
+# omtlib package (`pip install -e .` at the repository root); ./omt is the
+# original copy, kept for reference.
 code_dirs = [
     ".",
-    "omt",
     "path/to/HiRef/src",
 ]
 

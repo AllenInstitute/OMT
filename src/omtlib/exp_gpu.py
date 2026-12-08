@@ -786,14 +786,14 @@ def omt_gpu(
     if fitting_mode_source == 'exp':
         mm_s = exp_fitting_gpu(data_source, K=K0, n_iter=n_iter_em, device=device, verbose=verbose)
     else:
-        from general_solver import gmm_fitting
+        from .solver import gmm_fitting
         mm_s = gmm_fitting(data_source, K0, covariance_type=cov_type, verbose=verbose)
 
     # Fit target
     if fitting_mode_target == 'exp':
         mm_t = exp_fitting_gpu(data_target, K=K1, n_iter=n_iter_em, device=device, verbose=verbose)
     else:
-        from general_solver import gmm_fitting
+        from .solver import gmm_fitting
         mm_t = gmm_fitting(data_target, K1, covariance_type=cov_type, verbose=verbose)
 
     t1 = time.time()

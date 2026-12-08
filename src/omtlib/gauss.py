@@ -4,11 +4,14 @@ from scipy.linalg import sqrtm
 import matplotlib.pyplot as plt
 from scipy.stats import norm, multivariate_normal
 import ot
-import pdb
-# import torch
+try:
+    import torch
+except ImportError:  # torch is optional (only needed by the *_torch / GPU helpers)
+    torch = None
 from scipy.special import softmax
 import scipy.stats as stats
 from collections import Counter
+from tqdm import tqdm
 from sklearn.metrics.pairwise import rbf_kernel
 # from ignite.metrics import MaximumMeanDiscrepancy
 
@@ -762,64 +765,106 @@ def compute_mmd(X, Y, sigma=1.0, batch_size=5000, device='cpu'):
 
  
 
-def points_transport(x, weights, solver, direction="fwd", return_prob=False):
+def points_transport(x, weights, solver, direction="fwd", selection="nearest",
+                     return_prob=False, normalize_posterior=False, n_smp=100):
     """
-    Pushforward function using deterministic min-distance component selection.
+    Pushforward of the points ``x`` through a Gaussian-mixture OMT solution.
+
+    Each point is moved with the Gaussian map ``A_ij (x - mu_i) + mu_j`` of one
+    pair of components ``(i, j)``.  How the pair is chosen differs between the
+    experiment-specific copies of this function; ``selection`` picks the rule:
+
+    * ``"nearest"`` (omt/src, omtnew, Synthetic): ``i`` is the source component
+      whose mean is closest to ``x`` and ``j`` the target component whose mean
+      is closest to ``mu_i``.  Deterministic.
+    * ``"posterior"`` (MERFISH, ImageNet helpers, W2 benchmark ``omt``):
+      ``i ~ p(i | x)`` from the fitted source GMM and ``j ~ w_ij / sum_j w_ij``
+      from the coupling.  Stochastic (uses the global ``np.random`` state).
+      ``normalize_posterior=True`` renormalises ``p(i | x)`` before sampling,
+      as in the W2-benchmark copy (forward direction only).
+
+    Args:
+        x (np.ndarray): (n, d) points to transport.
+        weights (np.ndarray): (K_0, K_1) component coupling.
+        solver (dict): solver dict holding the fitted ``gmm_s`` / ``gmm_t``.
+        direction (str): ``"fwd"`` (source -> target) or ``"inv"``.
+        return_prob (bool): with ``selection="nearest"`` and ``direction="fwd"``,
+            also return the posterior weight of the chosen target component at
+            the transported point (omtnew behaviour).
+        n_smp (int): unused, kept for signature compatibility.
+
+    Returns:
+        np.ndarray of shape (n, d), or ``(T_x, prob_T)`` when ``return_prob``.
     """
+    if selection not in ("nearest", "posterior"):
+        raise ValueError("selection must be 'nearest' or 'posterior'.")
+
     mu_0, cov_0 = solver["gmm_s"].means_, solver["gmm_s"].covariances_
     mu_1, cov_1 = solver["gmm_t"].means_, solver["gmm_t"].covariances_
-    
+
     K_0 = weights.shape[0]
     K_1 = weights.shape[1]
     T_x = []
     prob_T = []
-    
+
     if direction == "fwd":
         cov_0_vec = cov_0[:, np.newaxis, :, :]
         cov_1_vec = cov_1[np.newaxis, :, :, :]
         A = vectorized_geometric_mean(cov_0_vec, cov_1_vec)
-        
+
         for n in range(x.shape[0]):
             point = x[n]
-            
-            # 1. Find source component i with min distance from point to mu_0[i]
-            # Use squared euclidean distance for efficiency
-            dist_s = np.sum((mu_0 - point)**2, axis=1)
-            exp_i = np.argmin(dist_s)
-            
-            # 2. Find target component j with min distance from mu_0[i] to mu_1[j]
-            # (Alternatively, you could use distance from point to mu_1[j])
-            dist_t = np.sum((mu_1 - mu_0[exp_i])**2, axis=1)
-            exp_j = np.argmin(dist_t)
+
+            if selection == "nearest":
+                # 1. Source component i with min distance from point to mu_0[i]
+                dist_s = np.sum((mu_0 - point)**2, axis=1)
+                exp_i = np.argmin(dist_s)
+                # 2. Target component j with min distance from mu_0[i] to mu_1[j]
+                dist_t = np.sum((mu_1 - mu_0[exp_i])**2, axis=1)
+                exp_j = np.argmin(dist_t)
+            else:
+                prob_s = solver["gmm_s"].predict_proba(point.reshape(1, -1))
+                if normalize_posterior:
+                    prob_s[0] /= prob_s[0].sum()
+                exp_i = np.random.choice(range(K_0), p=prob_s[0])
+                exp_j = np.random.choice(range(K_1), p=weights[exp_i, :]/np.sum(weights[exp_i, :]))
 
             # Transport calculation
             transported_point = np.dot(A[exp_i, exp_j, :, :], (point - mu_0[exp_i])) + mu_1[exp_j]
             T_x.append(transported_point)
-        
-        
+
+            if return_prob:
+                w_norm = weights[exp_i, :] / (np.sum(weights[exp_i, :]) + 1e-10)
+                pdfs = np.array([w_norm[k] * multivariate_normal.pdf(transported_point, mean=mu_1[k], cov=cov_1[k]) for k in range(K_1)])
+                prob_T.append(pdfs[exp_j] / (pdfs.sum() + 1e-300))
+
     elif direction == "inv":
         cov_1_vec = cov_1[:, np.newaxis, :, :]
         cov_0_vec = cov_0[np.newaxis, :, :, :]
         A = vectorized_geometric_mean(cov_1_vec, cov_0_vec)
-        
+
         for n in range(x.shape[0]):
             point = x[n]
-            
-            # 1. Find target component j closest to the input point
-            dist_t = np.sum((mu_1 - point)**2, axis=1)
-            exp_j = np.argmin(dist_t)
-            
-            # 2. Find source component i closest to that target component
-            dist_s = np.sum((mu_0 - mu_1[exp_j])**2, axis=1)
-            exp_i = np.argmin(dist_s)
-            
+
+            if selection == "nearest":
+                # 1. Target component j closest to the input point
+                dist_t = np.sum((mu_1 - point)**2, axis=1)
+                exp_j = np.argmin(dist_t)
+                # 2. Source component i closest to that target component
+                dist_s = np.sum((mu_0 - mu_1[exp_j])**2, axis=1)
+                exp_i = np.argmin(dist_s)
+            else:
+                prob_t = solver["gmm_t"].predict_proba(point.reshape(1, -1))
+                exp_j = np.random.choice(range(K_1), p=prob_t[0])
+                exp_i = np.random.choice(range(K_0), p=weights[:, exp_j]/np.sum(weights[:, exp_j]))
+
             transported_point = np.dot(A[exp_j, exp_i, :, :], (point - mu_1[exp_j])) + mu_0[exp_i]
             T_x.append(transported_point)
-            
+
     else:
         raise ValueError("Invalid direction. Use 'fwd' or 'inv'.")
 
-    return np.array(T_x)
+    return (np.array(T_x), np.array(prob_T)) if return_prob else np.array(T_x)
 
 
 def dynamic_points_transport(x, weights, solver, geometry='linear', time_points=100):
@@ -918,43 +963,63 @@ def identify_most_costly_points(cost_data, percentile=90):
     return threshold_cost, most_costly_points, actual_percentage_identified
 
 
-def vectorized_eogt_dist(mu_0, mu_1, sigma_0, sigma_1, eps):
+def vectorized_eogt_dist(mu_0, mu_1, sigma_0, sigma_1, eps, cast_real=True, return_plan=False):
     """
-    A fully vectorized version of the eogt distance calculation for the multi-dimensional case.
+    Vectorized entropic OT cost between all pairs of Gaussian components
+    (Janati et al. closed form; Eq. D_eps in the manuscript).
+
+    Args:
+        mu_0, mu_1: broadcastable means, e.g. (K_s, 1, d) and (1, K_t, d).
+        sigma_0, sigma_1: broadcastable covariances, e.g. (K_s, 1, d, d), (1, K_t, d, d).
+        eps: (K_s, K_t) array of entropic regularisation per pair.
+        cast_real (bool): drop the (numerical) imaginary part of the
+            eigenvalues of sigma_0 @ sigma_1 before the square root (omt/src,
+            MERFISH). ``False`` keeps the complex arithmetic of the W2-benchmark
+            copy, whose caller takes the real part of the cost afterwards.
+        return_plan (bool): return ``(dist, 1, 1)`` as the MERFISH and
+            W2-benchmark copies do, instead of ``dist`` only.
+
+    For ``eps == 0`` the entropic terms are dropped (plain Bures-W2 cost), as in
+    the MERFISH and W2-benchmark copies; for ``eps > 0`` all copies agree.
     """
+    eps = np.asarray(eps)
     # d is the feature dimension, taken from the last axis of the mean vectors.
     d = mu_0.shape[-1]
     # All operations are now on batches of matrices/vectors.
     # @ operator handles batch matrix multiplication.
     sigma_01 = sigma_0 @ sigma_1
-    
+
     # np.linalg.eigvals is batch-aware.
     sigma_eig = np.linalg.eigvals(sigma_01)
-    sigma_eig = np.real(np.real_if_close(sigma_eig, tol=1e-6))
-    
+    if cast_real:
+        sigma_eig = np.real(np.real_if_close(sigma_eig, tol=1e-6))
+
     # Reshape eps for broadcasting with higher-dimensional arrays.
     eps_mat = eps[..., np.newaxis] # Shape: (K_s, K_t, 1)
 
     eps_eig = np.sqrt(sigma_eig + eps_mat**2 / 4)
 
     # --- Calculate the final distance, using axis arguments for batch operations ---
-    
+
     # Norm along the last dimension (d). Result shape: (K_s, K_t)
     dist_mu = np.linalg.norm(mu_0 - mu_1, ord=2, axis=-1)**2
 
     # Trace over the last two dimensions (d, d). Result shape: (K_s, K_t)
     tr_sigma_0 = np.trace(sigma_0, axis1=-2, axis2=-1)
     tr_sigma_1 = np.trace(sigma_1, axis1=-2, axis2=-1)
-    
+
     # Sum over the last dimension (d). Result shape: (K_s, K_t)
     sum_eps_eig = np.sum(eps_eig, axis=-1)
-    log_term = eps * np.sum(np.log(2*eps_eig + eps_mat), axis=-1)
 
-    # Final distance calculation
-    dist = (dist_mu + tr_sigma_0 + tr_sigma_1 - 2*sum_eps_eig +
-            log_term + d*eps*(1 - np.log(2*eps)))
-    
-    return dist
+    if eps.reshape(-1)[0] == 0:
+        dist = (dist_mu + tr_sigma_0 + tr_sigma_1 - 2*sum_eps_eig)
+    else:
+        log_term = eps * np.sum(np.log(2*eps_eig + eps_mat), axis=-1)
+        # Final distance calculation
+        dist = (dist_mu + tr_sigma_0 + tr_sigma_1 - 2*sum_eps_eig +
+                log_term + d*eps*(1 - np.log(2*eps)))
+
+    return (dist, 1, 1) if return_plan else dist
 
 
 def bhattacharyya_distance(mean1, cov1, mean2, cov2):
@@ -1083,3 +1148,186 @@ def transport_cost(omt_solver, weights):
     
     return cost
 
+
+
+def compute_distance_diagonal(mu_s, sigma_s_diag, mu_t, sigma_t_diag, eps=1e-6, batch_size=100):
+    """
+    Computes the distance metric for diagonal covariances efficiently.
+    
+    Args:
+        mu_s, mu_t: Means with shape (K, d)
+        sigma_s_diag, sigma_t_diag: Diagonal variances with shape (K, d)
+        eps: Regularization scalar
+        batch_size: How many rows of K_s to process at once to save memory.
+    """
+    
+    # Ensure inputs are arrays
+    mu_s = np.asarray(mu_s)
+    mu_t = np.asarray(mu_t)
+    sigma_s = np.asarray(sigma_s_diag)
+    sigma_t = np.asarray(sigma_t_diag)
+    
+    K_s, d = sigma_s.shape
+    K_t = sigma_t.shape[0]
+    
+    # Pre-calculate terms that don't depend on the interaction between s and t
+    # Trace of diagonal matrix = sum of diagonal vector
+    tr_sigma_s = np.sum(sigma_s, axis=1)  # Shape: (K_s,)
+    tr_sigma_t = np.sum(sigma_t, axis=1)  # Shape: (K_t,)
+    
+    # Allocate output array
+    dist_matrix = np.zeros((K_s, K_t), dtype=np.float32)
+    
+    # Constant term for the log part
+    const_log_term = d * eps * (1 - np.log(2 * eps))
+
+    # --- Loop over batches of K_s to save memory ---
+    for i in range(0, K_s, batch_size):
+        end = min(i + batch_size, K_s)
+        
+        # Slice batches for Source (s)
+        # shapes: (batch, 1, d)
+        batch_mu_s = mu_s[i:end][:, np.newaxis, :]
+        batch_sig_s = sigma_s[i:end][:, np.newaxis, :]
+        
+        # Target (t) acts as the second dimension
+        # shapes: (1, Kt, d)
+        all_mu_t = mu_t[np.newaxis, :, :]
+        all_sig_t = sigma_t[np.newaxis, :, :]
+        
+        # 1. Compute Squared Euclidean Distance of Means
+        # Sum over d (last axis) -> Shape (batch, Kt)
+        dist_mu_batch = np.sum((batch_mu_s - all_mu_t)**2, axis=-1)
+        
+        # 2. Compute Eigenvalues term
+        # Since matrices are diagonal, eig(A @ B) is just element-wise A * B
+        sigma_prod = batch_sig_s * all_sig_t  # Shape: (batch, Kt, d)
+        
+        # Your formula: sqrt(sigma_eig + eps^2 / 4)
+        eps_eig = np.sqrt(sigma_prod + eps**2 / 4)
+        
+        # Sum over d
+        sum_eps_eig = np.sum(eps_eig, axis=-1)
+        
+        # 3. Log term
+        # log_term = eps * sum(log(2*eps_eig + eps))
+        term_inside_log = 2 * eps_eig + eps
+        log_term = eps * np.sum(np.log(term_inside_log), axis=-1)
+        
+        # 4. Combine all terms
+        # Broadcasting traces: (batch, 1) + (1, Kt)
+        batch_tr_s = tr_sigma_s[i:end][:, np.newaxis]
+        all_tr_t = tr_sigma_t[np.newaxis, :]
+        
+        current_dist = (
+            dist_mu_batch + 
+            batch_tr_s + 
+            all_tr_t - 
+            2 * sum_eps_eig + 
+            log_term + 
+            const_log_term
+        )
+        
+        dist_matrix[i:end, :] = current_dist
+
+    return dist_matrix, 1, 1
+
+
+def big_transport_cost(x, y, weights, solver, device, direction="fwd", eps=1e-6):
+    """
+    Memory-optimized Pushforward function for diagonal GMMs.
+    
+    Args:
+        x (np.ndarray): Input data (n_samples, n_features).
+        weights (np.ndarray): Coupling matrix (K_0, K_1).
+        solver: Object containing "gmm_s" and "gmm_t".
+        direction (str): "fwd" or "inv".
+        eps (float): Stability term for division.
+
+    Returns:
+        np.ndarray: Transformed data.
+    """
+    # 1. Extract Means and Covariances
+    # We ensure covariances are treated as vectors (variances) for diagonal operations
+    def get_params(gmm):
+        means = gmm.means_
+        covs = gmm.covariances_
+        # If sklearn returns full matrices (K, d, d), extract diagonals (K, d)
+        if covs.ndim == 3: 
+            covs = np.diagonal(covs, axis1=1, axis2=2)
+        return means, covs
+
+    mu_s, var_s = get_params(solver["gmm_s"])
+    mu_t, var_t = get_params(solver["gmm_t"])
+    
+    K_s = weights.shape[0]
+    K_t = weights.shape[1]
+    T_x = np.zeros_like(x)
+    
+    x_comp = solver["gmm_s"].predict(x)
+    
+    # Pre-check dimensions
+    n_samples, n_features = x.shape
+    
+    dist = 0.
+    dist2 = 0.
+    
+    y_torch = torch.tensor(y, device=device, dtype=torch.float32)
+    del y
+    
+    if direction == "fwd":
+        # Source = s, Target = t
+        mu_0 = torch.tensor(mu_s, device=device)
+        var_0 = torch.tensor(var_s, device=device)
+        mu_1 = torch.tensor(mu_t, device=device)
+        var_1 = torch.tensor(var_t, device=device)
+        row_sums = np.sum(weights, axis=1)
+        
+        for n in tqdm(range(n_samples), desc="Processing Samples"):
+            # 1. Determine Source Component (i) based on posterior P(z|x)
+            # reshape(1, -1) prevents memory copy overhead of newaxis
+            exp_i = x_comp[n]
+            x_smp = torch.tensor(x[n], device=device)
+            
+            # 2. Determine Target Component (j) based on Transport Plan
+            # Normalize the row of the coupling matrix to get conditional prob
+            w_i = weights[exp_i, :]
+            w_sum = row_sums[exp_i]
+            
+            if w_sum < eps: # Handle unconnected components safely
+                p_j = np.ones(K_t) / K_t
+            else:
+                p_j = w_i / w_sum
+                
+            exp_j = np.argmax(p_j)
+            # y_index = np.where((y_comp == exp_i))[0]
+            
+            scaling_factor = torch.sqrt(var_1[exp_j] / (var_0[exp_i] + eps))
+            transformed_point = (x_smp - mu_0[exp_i]) * scaling_factor + mu_1[exp_j]
+            dist_sq_all = []
+            
+            for y_batch in torch.split(y_torch, 1024):
+                y_batch = y_batch.to(device)
+                diff = y_batch - transformed_point
+                batch_dist_sq = torch.sum(diff * diff, dim=1, keepdim=True)
+                dist_sq_all.append(batch_dist_sq)
+
+                
+            dist_sq_all = torch.cat(dist_sq_all, dim=0)  # shape: (n_targets, 1)
+            # Find global best index
+            best_idx = torch.argmin(dist_sq_all).item()
+            
+            dist += torch.norm(x_smp - transformed_point) 
+            dist2 += torch.norm(x_smp - y_torch[best_idx])
+            # T_x[n] = transformed_point
+
+
+    elif direction == "inv":
+        # Source = t, Target = s (Inverse transport)
+        mu_0, var_0 = mu_t, var_t # Target is now start
+        mu_1, var_1 = mu_s, var_s # Source is now end
+        
+    else:
+        raise ValueError("Invalid direction. Use 'fwd' or 'inv'.")
+
+    return dist / n_samples, dist2 / n_samples

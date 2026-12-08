@@ -7,9 +7,9 @@
 
 **Optimal Mixture Transport (OMT)** is a scalable framework that shifts the transport paradigm from individual samples to mixtures of subpopulations, reformulating the transport problem as a strictly biconvex optimization with a unique global minimizer.
 
-- **Strictly biconvex with a unique solution.** Entropic regularization at the component level (ε₁) and at the mixing-weight level (ε₂) turns the non-convex mixture-transport objective into a strictly biconvex problem (Lemma 1). The GOP algorithm reaches its unique global minimizer in a single iteration (Theorem 1).
+- **Strictly biconvex with a unique solution.** Entropic regularization at the component level ($\varepsilon_1$) and at the mixing-weight level ($\varepsilon_2$) turns the non-convex mixture-transport objective into a strictly biconvex problem (Lemma 1). The GOP algorithm reaches its unique global minimizer in a single iteration (Theorem 1).
 - **Stable.** Under weak regularity conditions, which hold for unbounded densities, the OMT map is Lipschitz and tilt-stable. Bounded perturbations of the marginals produce bounded changes in the map (Theorem 2).
-- **Scalable.** Each subpopulation is an exponential-family component (Gaussian, `p=q=2`, or asymmetric Laplace / double-exponential, `p=q=1`). These have closed-form component-to-component maps, so the cost scales with the number of components, `O(K₀K₁)`, rather than with the number of samples.
+- **Scalable.** Each subpopulation is an exponential-family component (Gaussian, $p = q = 2$, or asymmetric Laplace / double-exponential, $p = q = 1$). These have closed-form component-to-component maps, so the cost scales with the number of components, $O(K_0 K_1)$, rather than with the number of samples.
 
 <p align="center">
   <img src="figures/OMT_diagram.png" alt="Overview of Optimal Mixture Transport" width="90%">
@@ -19,32 +19,34 @@
 
 As the figure shows, OMT models the source and target as mixtures of subpopulations,
 
-```
-ν_0(x) = Σ_{i=1..K0} α_0^i · μ_0^i(x),        ν_1(y) = Σ_{j=1..K1} α_1^j · μ_1^j(y)
+```math
+\nu_0(x) = \sum_{i=1}^{K_0} \alpha_0^i \, \mu_0^i(x), \qquad \nu_1(y) = \sum_{j=1}^{K_1} \alpha_1^j \, \mu_1^j(y)
 ```
 
 and solves the transport problem at two coupled levels:
 
-1. **Discrete transport between subpopulations (grey arrows).** A component-coupling matrix Ω = [ω_ij] (K₀×K₁) decides how much mass each source component sends to each target component. Its marginals must match the mixing weights: `1Ω = α_0`, `Ωᵀ1 = α_1`.
-2. **Continuous transport within each matched pair (blue band).** For each pair (i, j), a local plan p_ij moves μ_0^i to μ_1^j at entropic Wasserstein cost `D_ε1(p_ij) = ∫ ‖x − y‖² dp_ij(x, y) − ε₁ H(p_ij)`.
+1. **Discrete transport between subpopulations (grey arrows).** A component-coupling matrix $\Omega = [\omega_{ij}] \in \mathbb{R}^{K_0 \times K_1}$ decides how much mass each source component sends to each target component. Its marginals must match the mixing weights: $\Omega \mathbf{1} = \alpha_0$ and $\Omega^\top \mathbf{1} = \alpha_1$.
+2. **Continuous transport within each matched pair (blue band).** For each pair $(i, j)$, a local plan $p_{ij}$ moves $\mu_0^i$ to $\mu_1^j$ at the entropic Wasserstein cost $D_{\varepsilon_1}(p_{ij}) = \int \lVert x - y \rVert^2 dp_{ij}(x, y) - \varepsilon_1 H(p_{ij})$.
 
 Both levels are optimized jointly through the OMT objective (Eq. 7–8):
 
+```math
+\min_{\Omega, P} \; \sum_{i,j} \omega_{ij} \, D_{\varepsilon_1}(p_{ij}) - \varepsilon_2 H(\Omega)
+\quad \text{s.t.} \quad \Omega \mathbf{1} = \alpha_0, \quad \Omega^\top \mathbf{1} = \alpha_1,
 ```
-min_{Ω, P}   Σ_ij  ω_ij · D_ε1(p_ij)  −  ε₂ · H(Ω)
-s.t.         1Ω = α_0,   Ωᵀ1 = α_1,   p_ij marginals consistent with μ_0^i, μ_1^j
-```
+
+where the marginals of each $p_{ij}$ are consistent with $\mu_0^i$ and $\mu_1^j$.
 
 The resulting OMT map is a barycentric combination of closed-form component maps (Eq. 9):
 
-```
-T_omt(x) = Σ_ij  ω̃_ij(x) · T_ij(x),     ω̃_ij(x) = ω_ij · μ_0^i(x) / ν_0(x)
+```math
+T_{\mathrm{omt}}(x) = \sum_{i,j} \tilde{\omega}_{ij}(x) \, T_{ij}(x), \qquad \tilde{\omega}_{ij}(x) = \frac{\omega_{ij} \, \mu_0^i(x)}{\nu_0(x)}
 ```
 
-**Component families (Eq. 11–13).** Each μ is a piecewise (possibly asymmetric) exponential density with tail exponents p, q:
+**Component families (Eq. 11–13).** Each $\mu$ is a piecewise (possibly asymmetric) exponential density with tail exponents $p, q$:
 
-- `p = q = 2`: Gaussian components. T_ij and p_ij are the closed-form Gaussian (Bures–Wasserstein) solutions, and the OMT coupling is itself a GMM with K₀K₁ components (Corollary 1).
-- `p = q = 1`: factorized asymmetric Laplace (double-exponential) components. T_ij is computed per dimension as `F_1j⁻¹(F_0i(x_k))` (CDF → quantile), in the same way as sliced OT.
+- $p = q = 2$: Gaussian components. $T_{ij}$ and $p_{ij}$ are the closed-form Gaussian (Bures–Wasserstein) solutions, and the OMT coupling is itself a GMM with $K_0 K_1$ components (Corollary 1).
+- $p = q = 1$: factorized asymmetric Laplace (double-exponential) components. $T_{ij}$ is computed per dimension as $F_{1j}^{-1}(F_{0i}(x_k))$ (CDF → quantile), in the same way as sliced OT.
 
 ---
 
@@ -53,8 +55,11 @@ T_omt(x) = Σ_ij  ω̃_ij(x) · T_ij(x),     ω̃_ij(x) = ω_ij · μ_0^i(x) / �
 ```
 OMT/
 ├── README.md
+├── pyproject.toml              # `pip install -e .` -> omtlib
+├── src/omtlib/                 # Unified OMT package used by all experiments (CPU + GPU)
+├── tests/                      # Short validation tests (pytest) and manuscript_checks.py
 ├── figures/                    # README figures (method diagram)
-├── omt/                        # The OMT library
+├── omt/                        # Original OMT library (reference copy)
 │   ├── src/
 │   │   ├── general_solver.py   # Main entry point: omt(), mm_ot(), mixture fitting, point transport
 │   │   ├── exp_functions.py    # Asymmetric exponential (p,q ∈ {1,2}) components: EM fitting,
@@ -77,7 +82,7 @@ OMT/
     └── ImageNet/               # §5 / App. F.2 high-dimensional alignment (Table 3)
 ```
 
-### `omt/` — library
+### `omt/` — original library (reference copy; `omtlib` is the unified version)
 
 | Module | Role |
 |---|---|
@@ -93,12 +98,12 @@ Each subfolder is self-contained. **Planned contents:** a short `README.md` (dat
 
 | Folder | Paper section | Data | Baselines | Main outputs | Paper settings | Status |
 |---|---|---|---|---|---|---|
-| `Synthetic/` | §5, App. C | 2D/3D shapes (circles, star, cube, cross, rings, half-moon, …) | — | Fig. 1, 6, 7 | Gaussian (K_G up to 100) vs. Laplace (K_Exp) components | `5_circles.ipynb`, `12_star.ipynb`, `8_cube.ipynb`, `simulations.ipynb` |
-| [`W2benchmark/`](experiments/W2benchmark) | §5, App. D | Wasserstein-2 benchmark [Korotin et al.], d ∈ {2,16,64,128,256}, n = 10k–50k, 10k test samples | W2-OT, ExNOT, ENOT, PROGOT, GMM-OT | Fig. 2, 8–12 (noise robustness, runtime, OMT vs. GMM-OT, component ablation) | p=q=2: (K₀,K₁)=(3,15); p=q=1: (10,30); 10 seeds | run scripts for OMT and all baselines (see folder README) |
-| `sci-Plex/` | §5, App. E.4 | sci-Plex3: A549/K562/MCF7, 5 drugs, 24 h (77,920 cells, 34,636 genes) → PCA | EOT, HiRef, PROGOT, GMM-OT | Table 1, Fig. 13, Tables 4–5 | (K₀,K₁)=(3,5), ε₁=ε₂=0.01, d_PCA=16, 5 seeds | *to be added* |
-| `MERFISH/` | §5, App. E.3/E.5 | Vizgen MERFISH Mouse Brain Receptor Map, 2 slices (85,958 / 84,172 cells), spatial (x, y) only | HiRef, GMM-OT | Table 2, Fig. 4, 14, 15, Table 6 | (K₀,K₁)=(1000,1000) Gaussian components | `fit_components.py`, `aligment_task.ipynb` |
-| `MNIST/` | §5, App. F.1 | MNIST (conv. dual-decoder VAE, d_z=10) and CIFAR-10 (DoubleResNet, d_z=32) | WGAN, WGAN-GP (FID) | Fig. 5, 20, Table 7 | K=10 per side, ε=0.01, 10 seeds | *to be added* |
-| `ImageNet/` | §5, App. F.2 | ImageNet ILSVRC, 2048-d ResNet-50 embeddings, 2 × 640,500 images | Mini-batch OT, FRLC, HiRef | Table 3 | 1000 components per side, diagonal covariance | *to be added* |
+| `Synthetic/` | §5, App. C | 2D/3D shapes (circles, star, cube, cross, rings, half-moon, …) | — | Fig. 1, 6, 7 | Gaussian ($K_G$ up to 100) vs. Laplace ($K_{\mathrm{Exp}}$) components | `5_circles.ipynb`, `12_star.ipynb`, `8_cube.ipynb`, `simulations.ipynb` |
+| [`W2benchmark/`](experiments/W2benchmark) | §5, App. D | Wasserstein-2 benchmark [Korotin et al.], $d \in \lbrace 2, 16, 64, 128, 256 \rbrace$, $n$ = 10k–50k, 10k test samples | W2-OT, ExNOT, ENOT, PROGOT, GMM-OT | Fig. 2, 8–12 (noise robustness, runtime, OMT vs. GMM-OT, component ablation) | $p = q = 2$: $(K_0, K_1) = (3, 15)$; $p = q = 1$: $(10, 30)$; 10 seeds | run scripts for OMT and all baselines (see folder README) |
+| `sci-Plex/` | §5, App. E.4 | sci-Plex3: A549/K562/MCF7, 5 drugs, 24 h (77,920 cells, 34,636 genes) → PCA | EOT, HiRef, PROGOT, GMM-OT | Table 1, Fig. 13, Tables 4–5 | $(K_0, K_1) = (3, 5)$, $\varepsilon_1 = \varepsilon_2 = 0.01$, $d_{\mathrm{PCA}} = 16$, 5 seeds | *to be added* |
+| `MERFISH/` | §5, App. E.3/E.5 | Vizgen MERFISH Mouse Brain Receptor Map, 2 slices (85,958 / 84,172 cells), spatial $(x, y)$ only | HiRef, GMM-OT | Table 2, Fig. 4, 14, 15, Table 6 | $(K_0, K_1) = (1000, 1000)$ Gaussian components | `fit_components.py`, `aligment_task.ipynb` |
+| `MNIST/` | §5, App. F.1 | MNIST (conv. dual-decoder VAE, $d_z = 10$) and CIFAR-10 (DoubleResNet, $d_z = 32$) | WGAN, WGAN-GP (FID) | Fig. 5, 20, Table 7 | $K = 10$ per side, $\varepsilon = 0.01$, 10 seeds | *to be added* |
+| `ImageNet/` | §5, App. F.2 | ImageNet ILSVRC, 2048-d ResNet-50 embeddings, $2 \times 640{,}500$ images | Mini-batch OT, FRLC, HiRef | Table 3 | 1000 components per side, diagonal covariance | *to be added* |
 
 > The mouse brain development (visual cortex, E11.5–P28, 32,998 cells) and ageing (adult vs. aged oligodendrocyte lineage, 253,468 cells) analyses in Fig. 3, 16–19 and App. E.6 will go in a separate folder, e.g. `experiments/MouseBrain/`. OMT is trained on 10-d VAE embeddings with 5–25 components, roughly twice the number of known cell types at each timepoint.
 
@@ -114,34 +119,86 @@ Large data files (`*.h5ad`, `*.pkl`) are git-ignored. Each experiment README sho
 
 ---
 
-## Installation
+## Environment setup
+
+All experiments use the same installed package, **`omtlib`** (`src/omtlib`). The per-experiment OMT copies (`omt/src`, `experiments/*/omt*`) are kept unchanged for reference only and are not needed to run anything.
+
+### 1. Clone the repository
 
 ```bash
-git clone https://github.com/AllenInstitute/OMT.git
+git clone --recurse-submodules https://github.com/AllenInstitute/OMT.git
 cd OMT
-pip install numpy scipy scikit-learn pot cvxpy joblib matplotlib torch
-# W2 benchmark / PROGOT baselines additionally need:
-pip install jax ott-jax
+# if you already cloned without submodules (needed only for the W2 benchmark):
+git submodule update --init experiments/W2benchmark/Wasserstein2Benchmark
 ```
 
-The modules in `omt/src` currently import each other by bare module name, so add the folder to your path:
+### 2. Create an environment
 
-```python
-import sys; sys.path.append("omt/src")
+Python ≥ 3.11 is recommended (the experiment configs use `tomllib`; on 3.9/3.10 also `pip install tomli`).
+
+```bash
+conda create -n omt python=3.11 -y
+conda activate omt
 ```
+
+### 3. Install `omtlib`
+
+```bash
+pip install -e .              # core: numpy, scipy, scikit-learn, matplotlib, POT, cvxpy, tqdm
+pip install -e ".[gpu]"       # + PyTorch, for device="cuda" (install the CUDA build of torch that matches your driver)
+pip install -e ".[test]"      # + pytest, for the validation tests
+```
+
+Check the install:
+
+```bash
+python -c "import omtlib; print(omtlib.__file__, omtlib.gpu_available())"
+```
+
+### 4. Extra dependencies per experiment
+
+`omtlib` covers the OMT solver. Each experiment needs a few more packages for data loading, baselines, and plotting:
+
+| Experiment | Extra packages | Hardware |
+|---|---|---|
+| `Synthetic/` | `jupyter pandas seaborn` | CPU |
+| `W2benchmark/` | `torch pandas jax ott-jax optax flax wandb "scipy<1.16"` (the benchmark code calls `sqrtm(..., disp=False)`, removed in SciPy 1.16) | CUDA GPU |
+| `MERFISH/` | `torch pandas boto3 jupyter` (`boto3` only if the CSVs are read from S3) | GPU recommended |
+| `ImageNet/` | `torch torchvision pillow anndata h5py fsspec faiss-cpu` (or `faiss-gpu`; `s3fs` for `s3://` image paths) | GPU recommended |
+
+For example, everything at once:
+
+```bash
+pip install jupyter pandas seaborn torch torchvision pillow anndata h5py fsspec faiss-cpu boto3 \
+            jax ott-jax optax flax wandb "scipy<1.16"
+```
+
+### 5. Configure paths (`config.toml` / `config.local.toml`)
+
+Every experiment folder has a `config.toml` (committed, with portable defaults) and a `config.py` that loads it. Put **machine-specific paths** (data, model weights, output folders, S3 profiles) in a `config.local.toml` next to it. That file is gitignored and overrides `config.toml` key by key. Relative paths resolve against the experiment folder, not the current directory.
+
+```toml
+# experiments/<Experiment>/config.local.toml
+[paths]
+data_dir    = "/path/to/data"
+results_dir = "/path/to/results"
+```
+
+See each folder's `config.toml` for the full list of keys.
+
+---
 
 ## Quick start
 
 ```python
 import numpy as np
-import sys; sys.path.append("omt/src")
-from general_solver import omt, points_transport_mm
+import omtlib
 
 X_src = np.random.randn(5000, 2)              # source samples
 X_tgt = np.random.randn(5000, 2) * 0.5 + 3.0  # target samples
 
 # fitting_mode: 'gauss' (p=q=2, GMM), 'exp' (asymmetric exponential), or 'mix'
-omt_w, solver = omt(
+omt_w, solver = omtlib.omt(
     X_src, X_tgt,
     n_components=(3, 15),   # (K0, K1)
     eps_gmm=0.1,            # component-level entropic regularization (ε1)
@@ -149,18 +206,100 @@ omt_w, solver = omt(
     method='cvx',           # 'cvx' | 'sinkhorn' | 'w2'
     fitting_mode='gauss',
     random_seed=0,
+    device=None,            # None/'cpu', or 'cuda' (exp EM fit and cost matrix on the GPU)
 )
 
-X_mapped = points_transport_mm(X_src, omt_w, solver)   # T_omt(x)
+X_mapped = omtlib.points_transport(X_src, omt_w, solver)   # T_omt(x)
 ```
 
-`omt_w` is the K₀×K₁ component-coupling matrix Ω. `solver` holds the fitted mixtures (`mm_s`, `mm_t`), timings, and iteration counts.
+`omt_w` is the $K_0 \times K_1$ component-coupling matrix $\Omega$. `solver` holds the fitted mixtures (`mm_s`, `mm_t`), timings, and iteration counts. See [`src/omtlib/README.md`](src/omtlib/README.md) for the full API (`gmm_omt`, `points_transport` options, the `compat` namespaces that reproduce each original experiment copy).
+
+---
+
+## Running the experiments
+
+Run each experiment **from its own folder**. Full-scale runs take hours and need the real datasets. Every command below has a smaller variant for a quick check.
+
+### Synthetic (§5, App. C; Fig. 1, 6, 7)
+
+No external data: the shapes are generated by `synthetic_data.py`.
+
+```bash
+cd experiments/Synthetic
+jupyter lab    # open 5_circles.ipynb, 12_star.ipynb, 8_cube.ipynb, or simulations.ipynb
+```
+
+Figures are written to the folders set in `config.toml` (`figures/`, ...).
+
+### W2 benchmark (§5, App. D; Fig. 2, 8–12)
+
+Needs the `Wasserstein2Benchmark` submodule (step 1) and a CUDA GPU. Details: [`experiments/W2benchmark/README.md`](experiments/W2benchmark/README.md).
+
+```bash
+cd experiments/W2benchmark
+PYTHONPATH=. python scripts/omt_exp.py --device cuda                 # OMT, full grid (d = 2…256, 10 reps)
+PYTHONPATH=. python scripts/omt_exp.py --dims 2 --n-samples 2000 --reps 1   # quick check
+PYTHONPATH=. python scripts/gmmot.py                                 # baselines: same pattern for scripts/*.py
+```
+
+Metrics go to `<results_dir>/<method>/<experiment-name>/metrics.npy`.
+
+### MERFISH (§5, App. E.3/E.5; Table 2, Fig. 4, 14, 15)
+
+1. Download the Vizgen MERFISH Mouse Brain Receptor Map, Slice 2 Replicates 2 and 3 (`cell_metadata` and `cell_by_gene` CSVs, file names in `config.toml` `[data]`), from [Vizgen](https://info.vizgen.com/mouse-brain-map). Put them in `data_dir`, or set `[s3]` to read them from a bucket.
+2. The HiRef baseline code (`FRLC.py`, `HR_OT.py`, `rank_annealing.py`, `util_merfish.py`) is in `experiments/ImageNet/src`. Point `code_dirs` at it in `config.local.toml`:
+
+   ```toml
+   [paths]
+   code_dirs = [".", "../ImageNet/src"]
+   data_dir  = "/path/to/MERFISH/vizgen"
+   ```
+3. Run:
+
+   ```bash
+   cd experiments/MERFISH
+   python fit_components.py        # fits the (1000, 1000) source/target Gaussian mixtures
+   jupyter lab aligment_task.ipynb # OMT, GMM-OT and HiRef alignment, gene-imputation metrics
+   ```
+
+### ImageNet (§5, App. F.2; Table 3)
+
+Needs the ImageNet ILSVRC train images and the torchvision ResNet-50 weights; set their paths in `config.local.toml`. Details: [`experiments/ImageNet/README.md`](experiments/ImageNet/README.md).
+
+```bash
+cd experiments/ImageNet
+python embedding.py --split train                     # 2048-d ResNet-50 embeddings (or: sbatch imagent.sh)
+python fit_gmm.py --split random --n-pairs 640500 --n-components 1000
+python omt.py     --split random --n-pairs 640500 --n-components 1000 \
+                  --method omt --omt-solver sinkhorn --eps-gmm 0.01 --eps-w 0.01
+python minibatch.py --split random --n-pairs 640500 --batch-size 1024 --method sinkhorn   # baselines
+python frlc.py      --split random --n-pairs 640500 --rank 1000
+python hiref.py     --split random --n-pairs 640500
+```
+
+Quick check: `python embedding.py --split train --max-images 1000`, then use `--n-classes 100 --per-class 50` instead of `--split random --n-pairs 640500` (pass the same split arguments to `fit_gmm.py` and `omt.py`).
+
+### sci-Plex, MNIST / CIFAR-10, mouse brain
+
+Code for these experiments will be added.
+
+---
+
+## Validation tests
+
+Short tests check that `omtlib` installs, runs every experiment's entry point on small synthetic stand-ins (no real datasets needed), and matches the original experiment copies and the closed-form results in the paper:
+
+```bash
+pip install -e ".[test]"
+pytest tests/                          # GPU tests are skipped if CUDA is not available
+python tests/manuscript_checks.py      # numerical checks vs. the manuscript (~2 min with a GPU; --skip-w2 to skip the W2 proxy)
+```
 
 ---
 
 ## Highlights from the paper
 
-**sci-Plex (Table 1).** Sinkhorn divergence D_ε ↓, d_PCA = 16, mean over 5 seeds.
+**sci-Plex (Table 1).** Sinkhorn divergence $D_\varepsilon$ ↓, $d_{\mathrm{PCA}} = 16$, mean over 5 seeds.
 
 | Method | Belinostat | Dacinostat | Givinostat | Quisinostat | Hesperadin |
 |---|---|---|---|---|---|
@@ -182,8 +321,8 @@ X_mapped = points_transport_mm(X_src, omt_w, solver)   # T_omt(x)
 
 | Method | Cost | top-1 / top-5 (%) |
 |---|---|---|
-| Mini-batch OT (B=1024) | 19.58 | 39.63 / 77.38 |
-| FRLC (r=1000) | 24.12 | 8.45 / 31.50 |
+| Mini-batch OT ($B = 1024$) | 19.58 | 39.63 / 77.38 |
+| FRLC ($r = 1000$) | 24.12 | 8.45 / 31.50 |
 | HiRef | 18.97 | 40.09 / 61.39 |
 | **OMT (1000)** | **14.30** | **84.45 / 98.59** |
 

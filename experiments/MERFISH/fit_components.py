@@ -45,9 +45,9 @@ import HR_OT
 importlib.reload(HR_OT)
 import rank_annealing as ra
 import util_merfish as um
-from functions import sample_gmm_kdim, mmd_rbf, points_transport
-from solver import omt, ot_w2, ot_sinkh, shallow_gmm, vectorized_eogt_dist
-from omt_vis_tools import plot_gmm_ellipses
+from omtlib.compat.merfish import sample_gmm_kdim, mmd_rbf, points_transport  # unified OMT package (src/omtlib)
+from omtlib.compat.merfish import omt, ot_w2, ot_sinkh, shallow_gmm, vectorized_eogt_dist
+from omtlib.compat.merfish import plot_gmm_ellipses
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 print(f'On device: {device}')

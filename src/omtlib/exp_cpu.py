@@ -6,7 +6,7 @@ from scipy.special import erf, erfinv
 from matplotlib.gridspec import GridSpec
 import matplotlib.pyplot as plt
 from scipy.special import spence
-from functions import vectorized_geometric_mean
+from .gauss import vectorized_geometric_mean
 
 class DoubleExponential:
     """Eq. 11 with p=q=1. Supports scalar (1-D) and vector (disjoint multi-D)."""
