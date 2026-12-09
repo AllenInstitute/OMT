@@ -6,6 +6,7 @@
 /dist/
 /out-tsc/
 /tmp/
+/_tmp/
 /coverage/
 /e2e/test-output/
 /data/
