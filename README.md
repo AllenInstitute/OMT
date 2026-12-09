@@ -101,12 +101,11 @@ Check the install:
 python -c "import omtlib; print(omtlib.__file__, omtlib.gpu_available())"
 ```
 
-### 4. Configure paths (`config.toml` / `config.local.toml`)
+### 4. Configure paths
 
-Every experiment folder has a `config.toml` (committed, with portable defaults) and a `config.py` that loads it. Put **machine-specific paths** (data, model weights, output folders, S3 profiles) in a `config.local.toml` next to it. That file is gitignored and overrides `config.toml` key by key. Relative paths resolve against the experiment folder, not the current directory.
-
+Every experiment folder has a `config.toml` (committed, with portable defaults) and a `config.py` that loads it. Put **machine-specific paths** (data, model weights, output folders) in a `config.toml`.
 ```toml
-# experiments/<Experiment>/config.local.toml
+# experiments/<Experiment>/config.toml
 [paths]
 data_dir    = "/path/to/data"
 results_dir = "/path/to/results"
@@ -163,7 +162,7 @@ Metrics go to `<results_dir>/<method>/<experiment-name>/metrics.npy`.
 ### MERFISH 
 
 1. Download the Vizgen MERFISH Mouse Brain Receptor Map, Slice 2 Replicates 2 and 3 (`cell_metadata` and `cell_by_gene` CSVs, file names in `config.toml` `[data]`), from [Vizgen](https://info.vizgen.com/mouse-brain-map). Put them in `data_dir`, or set `[s3]` to read them from a bucket.
-2. The HiRef baseline code (`FRLC.py`, `HR_OT.py`, `rank_annealing.py`, `util_merfish.py`) is in `experiments/ImageNet/src`. Point `code_dirs` at it in `config.local.toml`:
+2. The HiRef baseline code (`FRLC.py`, `HR_OT.py`, `rank_annealing.py`, `util_merfish.py`) is in `experiments/ImageNet/src`. Point `code_dirs` at it in `config.toml`:
 
    ```toml
    [paths]
@@ -180,7 +179,7 @@ Metrics go to `<results_dir>/<method>/<experiment-name>/metrics.npy`.
 
 ### ImageNet 
 
-Needs the ImageNet ILSVRC train images and the torchvision ResNet-50 weights; set their paths in `config.local.toml`. Details: [`experiments/ImageNet/README.md`](experiments/ImageNet/README.md).
+Needs the ImageNet ILSVRC train images and the torchvision ResNet-50 weights; set their paths in `config.toml`. Details: [`experiments/ImageNet/README.md`](experiments/ImageNet/README.md).
 
 ```bash
 cd experiments/ImageNet
