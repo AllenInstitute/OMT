@@ -1,8 +1,4 @@
 # Data and code locations for the ImageNet experiments.
-#
-# Relative paths are resolved against this folder. Do not put machine-specific
-# paths here: copy the keys you need into config.local.toml (gitignored), which
-# overrides this file key by key.
 
 [paths]
 # Directories added to sys.path: the HiRef / FRLC baselines (src/HR_OT.py,

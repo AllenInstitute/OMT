@@ -1,7 +1,5 @@
 # Data and output locations for the W2 benchmark experiments.
-#
-# Relative paths are resolved against this folder. Machine-specific overrides
-# go in config.local.toml (gitignored).
+
 
 [paths]
 # Pretrained benchmark potentials from Wasserstein2Benchmark

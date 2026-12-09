@@ -1,7 +1,4 @@
 # Output locations for the synthetic-data notebooks.
-#
-# Relative paths are resolved against this folder. Machine-specific overrides
-# go in config.local.toml (gitignored).
 
 [paths]
 # Figures written by each notebook.
